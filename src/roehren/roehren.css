@@ -3138,3 +3138,24 @@ html[data-haut='fallblatt']
 .rz-empfangen.rz-scan .rz-foto {
   margin-top: var(--beara-space-sm);
 }
+
+/* Als App speichern (AlsAppHinweis.tsx) — Zeile wie die übrigen Hinweise, darunter aufklappbar */
+.rz-alsapp {
+  margin: 0 0 12px;
+}
+.rz-alsapp-text {
+  padding: 10px 14px 4px;
+  color: var(--rz-hell-2);
+  font-size: 15px;
+  line-height: 1.45;
+}
+.rz-alsapp-text ol {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+.rz-alsapp-text li {
+  margin: 4px 0;
+}
+.rz-alsapp-text .rz-knopf {
+  margin: 8px 0;
+}

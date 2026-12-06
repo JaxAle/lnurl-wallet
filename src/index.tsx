@@ -42,6 +42,8 @@ import SicherungEinspielen from './roehren/SicherungEinspielen'
 import ScheineWiederfinden from './roehren/ScheineWiederfinden'
 import Extras from './roehren/Extras'
 import {meldeNeueFassung} from './roehren/NeueFassung'
+// früh laden: fängt das Installieren-Angebot des Browsers ab (Android/Chromium)
+import './roehren/alsApp'
 import Geschenkkarte from './roehren/Geschenkkarte'
 import Entwickler from './roehren/Entwickler'
 import WoerterSeite from './roehren/WoerterSeite'

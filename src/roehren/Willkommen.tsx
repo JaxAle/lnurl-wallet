@@ -7,6 +7,7 @@ import {Show} from 'solid-js'
 import {A, Navigate} from '@solidjs/router'
 
 import {useWallet} from '../WalletContext'
+import AlsAppHinweis from './AlsAppHinweis'
 import './roehren.css'
 
 const Willkommen: Component = () => {
@@ -23,6 +24,7 @@ const Willkommen: Component = () => {
             echtem Geld.
           </p>
         </div>
+        <AlsAppHinweis />
         <div class="rz-willkommen-knoepfe">
           <A href="/setup" class="rz-knopf an rz-weiter rz-link-knopf">
             <span class="lbl">Neue Wallet anlegen</span>

@@ -33,6 +33,11 @@ describe('Erinnerung an die Sicherung', () => {
     expect(ungesichert([{...a2, spent: true}, b])).toEqual([])
   })
 
+  it('im Browser-Tab (nicht als App) schon ab dem ersten Schein', () => {
+    const jetzt = 10 * TAG
+    expect(erinnern([alt('x', '1', jetzt - 1000)], jetzt, true)).toBe(true)
+    expect(erinnern([], jetzt, true)).toBe(false)
+  })
   it('erinnert nicht sofort nach einem Empfang, aber nach einem Tag oder ab drei', () => {
     const jetzt = 10 * TAG
     expect(erinnern([alt('x', '1', jetzt - 1000)], jetzt)).toBe(false)

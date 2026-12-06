@@ -72,7 +72,9 @@ export const ungesichert = <T extends Schein>(alle: T[]): T[] => {
 
 // Wann die Zeile erscheint: nicht nach jedem Empfang sofort (das wäre Lärm), sondern wenn ein
 // ungesicherter Schein älter als ein Tag ist, oder es drei oder mehr sind
-export const erinnern = (offen: Schein[], jetzt = Date.now()) =>
+// Im Browser-Tab (nicht als App, alsApp.ts) kann der Speicher verschwinden: dort schon ab dem ersten Schein
+export const erinnern = (offen: Schein[], jetzt = Date.now(), imTab = false) =>
+  (imTab && offen.length > 0) ||
   offen.length >= 3 ||
   offen.some(b => jetzt - (b.updatedAt ?? jetzt) > 24 * 60 * 60 * 1000)
 

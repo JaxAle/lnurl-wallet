@@ -2326,3 +2326,10 @@ html[data-haut='fallblatt'] .rz-empfangen .rz-seitenkopf h2 {
   color: var(--beara-ivory);
   text-shadow: none;
 }
+
+/* Als App speichern (AlsAppHinweis.tsx): Fließtext unter der Leiste in der Fallblatt-Schrift lesbar groß */
+html[data-haut='fallblatt'] .rz-alsapp-text {
+  font-size: 17px;
+  line-height: 1.4;
+  color: var(--rz-schrift-2);
+}

@@ -44,6 +44,8 @@ import {useWallet, groupByServer} from '../WalletContext'
 import {storeableMeltAddresses} from '../storeableLinks'
 import type {Bearer} from '../storage'
 import {downloadBackupFile} from '../storage'
+import AlsAppHinweis from '../roehren/AlsAppHinweis'
+import {bitteUmDauerhaftenSpeicher, istApp} from '../roehren/alsApp'
 import NeueFassung from '../roehren/NeueFassung'
 import {splitBearerIntoAmounts, type SplitTarget} from '../noteSplitting'
 import {
@@ -219,6 +221,8 @@ const Wallet: Component<{
   // the active filter set rather than picking just one
   const [showTagMenu, setShowTagMenu] = createSignal(false)
   let tagMenuRef: HTMLDivElement | null = null
+  // Fork: um dauerhaften Speicher bitten, sobald eine Wallet offen ist (alsApp.ts, Gerhard 2026-12-06)
+  onMount(() => void bitteUmDauerhaftenSpeicher())
   onMount(() => {
     const onDocClick = (e: MouseEvent) => {
       const target = e.target as Node
@@ -1605,6 +1609,8 @@ const Wallet: Component<{
             <Show when={!scheineAnsicht()}>
               {/* Fork: neue Fassung hier, nicht über dem Schloss (Gerhard, 2026-10-19) */}
               <NeueFassung />
+              {/* Fork: Als App speichern (Gerhard, 2026-12-06) — im Browser-Tab kann der Speicher verschwinden */}
+              <AlsAppHinweis />
               <section class="wallet-hero">
                 {/* Fork: Guthaben im Röhren-Zählwerk statt "Total balance" (roehren/) */}
                 <Zaehlwerk sats={Math.floor(sicherTotal() / 1000)}>
@@ -1644,7 +1650,7 @@ const Wallet: Component<{
                   <Show
                     when={
                       ungesichert(bearers()).length > 0 &&
-                      erinnern(ungesichert(bearers()))
+                      erinnern(ungesichert(bearers()), Date.now(), !istApp())
                     }
                   >
                     <button
