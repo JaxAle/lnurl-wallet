@@ -64,6 +64,34 @@ const noteSignatureDigestForId = (
   )
 }
 
+// Fork (2026-12-07): neue Runde (luds fd80cdd, Original v0.22) — der Schein-Nachweis nennt zusätzlich die
+// Stelle und meist die Zeit t, zu der sie unterschrieben hat; t steht in den letzten 4 Bytes des cs1 (69 statt
+// 65 Bytes).
+//   message = "LNURLcash:" || domain || ":" || amount_msat || ":" || hex(Q) [ || ":" || t ]
+// Drei Formen gelten: alt (ohne Domain, ohne t — 21linz heute), mit Domain ohne t, mit Domain und t. Ohne
+// Domain (Aufrufer ohne Schein-Adresse) lässt sich nur die alte prüfen.
+const noteSignatureDigestNeu = (
+  noteId: string,
+  domain: string,
+  amountMsat: number,
+  t: number | null
+): Uint8Array => {
+  if (!/^[0-9a-fA-F]{64}$/.test(noteId.trim())) {
+    throw new Error('A note id must be 32 bytes of hex.')
+  }
+  const message = utf8ToBytes(
+    `LNURLcash:${spendDomainOf(domain)}:${amountMsat}:${noteId.trim().toLowerCase()}` +
+      (t === null ? '' : `:${t}`)
+  )
+  return sha256(
+    sha256(new Uint8Array([...LIGHTNING_SIGNED_MESSAGE_PREFIX, ...message]))
+  )
+}
+
+// Zeit des Nachweises (Unix-Sekunden), falls er die neue Form hat
+export const noteCertificateTime = (signature: string): number | null =>
+  decodeCs1WithAmount(signature)?.zeit ?? null
+
 // recovers the signer's pubkey from (note id, amountMsat, cs1) and checks
 // it against `mintPubkey` - true only if both match. The cs1's 65 bytes are
 // r || s || recovery-id (25.md's Encoding).
@@ -119,19 +147,31 @@ const verifiesAgainstAnyId = (
   noteIds: string[],
   amountMsat: number,
   signatureHex: string,
-  mintPubkeyHex: string
+  mintPubkeyHex: string,
+  domain?: string
 ): boolean =>
   noteIds.some(noteId => {
-    try {
-      return verifyNoteSignatureDigest(
-        noteSignatureDigestForId(noteId, amountMsat),
-        signatureHex,
-        mintPubkeyHex,
-        amountMsat
-      )
-    } catch {
-      return false
-    }
+    const zeit = noteCertificateTime(signatureHex)
+    const formen: (() => Uint8Array)[] =
+      zeit !== null
+        ? [() => noteSignatureDigestNeu(noteId, domain!, amountMsat, zeit)]
+        : [
+            () => noteSignatureDigestForId(noteId, amountMsat),
+            () => noteSignatureDigestNeu(noteId, domain!, amountMsat, null)
+          ]
+    if (!domain) formen.splice(zeit !== null ? 0 : 1)
+    return formen.some(form => {
+      try {
+        return verifyNoteSignatureDigest(
+          form(),
+          signatureHex,
+          mintPubkeyHex,
+          amountMsat
+        )
+      } catch {
+        return false
+      }
+    })
   })
 
 // The note ids a certificate for the note spent by `k1` may be signed over:
@@ -160,9 +200,16 @@ export const verifyNoteSignature = (
   k1: string,
   amountMsat: number,
   signatureHex: string,
-  mintPubkeyHex: string
+  mintPubkeyHex: string,
+  domain?: string
 ): boolean =>
-  verifiesAgainstAnyId(noteIdsOfK1(k1), amountMsat, signatureHex, mintPubkeyHex)
+  verifiesAgainstAnyId(
+    noteIdsOfK1(k1),
+    amountMsat,
+    signatureHex,
+    mintPubkeyHex,
+    domain
+  )
 
 // A sealed vault discloses h=sha256(k1), not k1. A bound-mint receipt
 // certifies the bearer note h names, so the companion can authenticate it
@@ -171,7 +218,8 @@ export const verifyNoteSignatureHash = (
   h: string,
   amountMsat: number,
   signatureHex: string,
-  mintPubkeyHex: string
+  mintPubkeyHex: string,
+  domain?: string
 ): boolean => {
   let noteIds: string[]
   try {
@@ -179,7 +227,13 @@ export const verifyNoteSignatureHash = (
   } catch {
     return false
   }
-  return verifiesAgainstAnyId(noteIds, amountMsat, signatureHex, mintPubkeyHex)
+  return verifiesAgainstAnyId(
+    noteIds,
+    amountMsat,
+    signatureHex,
+    mintPubkeyHex,
+    domain
+  )
 }
 
 // A note's certificate, by its Q (hex) directly.
@@ -187,9 +241,16 @@ export const verifyNoteSignatureForKey = (
   outputKeyHex: string,
   amountMsat: number,
   signatureHex: string,
-  mintPubkeyHex: string
+  mintPubkeyHex: string,
+  domain?: string
 ): boolean =>
-  verifiesAgainstAnyId([outputKeyHex], amountMsat, signatureHex, mintPubkeyHex)
+  verifiesAgainstAnyId(
+    [outputKeyHex],
+    amountMsat,
+    signatureHex,
+    mintPubkeyHex,
+    domain
+  )
 
 // ---- LUD-25 key-path spends (ck1) ----
 //

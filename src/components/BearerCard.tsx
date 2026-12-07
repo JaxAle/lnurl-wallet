@@ -188,9 +188,16 @@ const BearerCard: Component<BearerCardProps> = props => {
           props.bearer.deviceHash,
           props.bearer.amount,
           sig,
-          mintPubkey
+          mintPubkey,
+          props.bearer.url
         )
-      : verifyNoteSignature(k1(), props.bearer.amount, sig, mintPubkey)
+      : verifyNoteSignature(
+          k1(),
+          props.bearer.amount,
+          sig,
+          mintPubkey,
+          props.bearer.url
+        )
   })
 
   // a quick, direct refresh right from the card - same

@@ -292,7 +292,8 @@ export const validateBoundMintReceipt = (
   verification: VerifyResult,
   expectedH: string,
   expectedAmountMsat: number,
-  mintPubkey: string
+  mintPubkey: string,
+  domain?: string
 ): Required<BoundMintCommitment> => {
   if (!verification.settled) throw new Error('The invoice has not settled.')
   if (!sameInvoice(invoice.pr, verification.pr)) {
@@ -314,7 +315,8 @@ export const validateBoundMintReceipt = (
       receipt.h,
       receipt.amountMsat,
       receipt.signature,
-      mintPubkey
+      mintPubkey,
+      domain
     )
   ) {
     throw new Error('The settled mint receipt has an invalid signature.')

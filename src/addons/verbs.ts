@@ -219,7 +219,8 @@ export const VERBS: Record<string, VerbHandler> = {
           pubkeyHex,
           bearer.amount,
           signature,
-          bearer.mintPubkey
+          bearer.mintPubkey,
+          bearer.url
         )
       : false
     // the burn already landed server-side (the mutation above returned

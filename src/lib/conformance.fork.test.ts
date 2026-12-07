@@ -7,7 +7,7 @@ import {afterAll, beforeAll, describe, expect, it} from 'vitest'
 import {bytesToHex, randomBytes} from '@noble/hashes/utils.js'
 
 import {isCs1WithAmount} from './recoverableNotes'
-import {verifyNoteSignature} from './signature'
+import {noteCertificateTime, verifyNoteSignature} from './signature'
 import {
   fetchNoteInfo,
   meltNote,
@@ -87,13 +87,13 @@ describe.skipIf(!da)('Mock-Mint (Conformance)', () => {
       it('Zertifikat der Stelle', () => {
         const k1 = bytesToHex(randomBytes(32))
         const c = mint.state.creditNote(k1, 21_000)
-        console.log(
-          name,
-          'erkannt:',
-          isCs1WithAmount(c ?? ''),
-          'echt:',
-          verifyNoteSignature(k1, 21_000, c ?? '', (mint.state as any).pubkey)
+        const key = (mint.state as any).pubkey
+        expect(isCs1WithAmount(c ?? '')).toBe(true)
+        // Mock-Mint unterschreibt mit Domain (mit oder ohne Zeit) — nur mit Schein-Adresse prüfbar
+        expect(verifyNoteSignature(k1, 21_000, c ?? '', key, mint.url)).toBe(
+          true
         )
+        expect(verifyNoteSignature(k1, 21_000, c ?? '', key)).toBe(false)
       })
 
       it('Nachfrage und Erneuern', async () => {
@@ -182,6 +182,28 @@ describe.skipIf(!da || !da_neu)('Tauschen in beiden Runden', () => {
         expect(
           (await fetchNoteInfo(`${mint.url}/w?k1=${neu.k1}`)).maxWithdrawable
         ).toBe(21_000)
+        // Zertifikat des neuen Scheins: mit Zeit (69 Bytes), über die Domain — offline prüfbar
+        const key = (mint.state as any).pubkey
+        expect(neu.signature).toBeTruthy()
+        expect(noteCertificateTime(neu.signature!)).not.toBeNull()
+        expect(
+          verifyNoteSignature(neu.k1, 21_000, neu.signature!, key, mint.url)
+        ).toBe(true)
+        expect(verifyNoteSignature(neu.k1, 21_000, neu.signature!, key)).toBe(
+          false
+        )
+        expect(
+          verifyNoteSignature(
+            neu.k1,
+            21_000,
+            neu.signature!,
+            key,
+            'https://fremde.stelle'
+          )
+        ).toBe(false)
+        expect(
+          verifyNoteSignature(neu.k1, 20_000, neu.signature!, key, mint.url)
+        ).toBe(false)
 
         const teil = await splitNote(info.callback, [neu.k1], 8_000)
         expect(
