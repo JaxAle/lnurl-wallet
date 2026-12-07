@@ -1,7 +1,7 @@
 import {flach} from './runde'
 import {lnurlFetch} from './net'
 import type {MintFee} from './fees'
-import {parseMintFee, withinMintFeeBand} from './fees'
+import {applyMintFee, parseMintFee, withinMintFeeBand} from './fees'
 import {verifyNoteSignatureForKey} from './signature'
 import {
   decodeBolt11AmountMsat,
@@ -137,6 +137,9 @@ const parseBoundMintCommitment = (
 
 export type InvoiceResult = {
   pr: string
+  // Fork (2026-12-07), neue Runde: lnurlcash.credit — was der Schein nach dem Bezahlen wert ist (msat);
+  // die Stelle schreibt genau das gut. Fehlt bei Stellen der alten Runde.
+  creditMsat?: number
   // LUD-21 (optional): a URL to poll for this invoice's settlement status
   verify?: string
   // LUD-11: false means SERVICE wants the payRequest LNURL/Lightning
@@ -161,7 +164,7 @@ export type InvoiceResult = {
 // Pass the payRequest itself rather than its callback to have the invoice
 // checked against its metadata (LUD-06; see invoiceMatchesMetadata).
 export const requestInvoice = async (
-  payRequest: string | {callback: string; metadata?: string},
+  payRequest: string | {callback: string; metadata?: string; mintFee?: MintFee},
   amountMsat: number,
   outputHash?: string,
   short = false
@@ -205,8 +208,31 @@ export const requestInvoice = async (
       "Service returned an invoice that does not commit to its payRequest's metadata."
     )
   }
+  // neue Runde: die Stelle nennt die Gutschrift vorab — nie mehr als die Rechnung, nie weniger als ihre
+  // eigenen Gebühren ergeben (wie Original v0.22)
+  const credit = body?.lnurlcash?.credit
+  const creditMsat =
+    typeof credit === 'number' && Number.isSafeInteger(credit) && credit >= 0
+      ? credit
+      : undefined
+  if (creditMsat !== undefined && creditMsat > amountMsat) {
+    throw new Error(
+      `Service quoted a credit of ${creditMsat} msat for a ${amountMsat} msat invoice.`
+    )
+  }
+  if (
+    creditMsat !== undefined &&
+    typeof payRequest !== 'string' &&
+    payRequest.mintFee &&
+    creditMsat < applyMintFee(amountMsat, payRequest.mintFee)
+  ) {
+    throw new Error(
+      `Service quoted a credit of ${creditMsat} msat, less than its advertised fees give.`
+    )
+  }
   return {
     pr: body.pr,
+    ...(creditMsat !== undefined ? {creditMsat} : {}),
     verify: typeof body.verify === 'string' ? body.verify : undefined,
     disposable: body.disposable !== false,
     mintToHash: body.mintToHash === true,
@@ -217,7 +243,7 @@ export const requestInvoice = async (
 // requestInvoice, sending a bearer note's h as its 64-hex short form
 // instead of its cp1
 export const requestInvoiceShort = (
-  payRequest: string | {callback: string; metadata?: string},
+  payRequest: string | {callback: string; metadata?: string; mintFee?: MintFee},
   amountMsat: number,
   outputHash: string
 ): Promise<InvoiceResult> =>

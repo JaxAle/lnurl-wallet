@@ -703,7 +703,10 @@ const Mint: Component<{
         result = minted.result
         setMintSecret(minted.secret)
         setDeviceMintAttempt(null)
-        setInvoicedMsat(amount.netMsat)
+        // Fork (2026-12-07), neue Runde: die Stelle nennt die Gutschrift vorab (lnurlcash.credit, msat) —
+        // die gilt, nicht unsere Schätzung aus den Gebühren (sonst „Betrag geändert“ bei 21,77 statt 21)
+        const netto = result.creditMsat ?? amount.netMsat
+        setInvoicedMsat(netto)
         // Fork: offene Rechnung merken (ohne Geheimnis), damit die Prüfwache den Schein auch abholt,
         // wenn dieser Bildschirm vorher zugeht (roehren/rechnungen.ts). Nur wenn die Ableitung aus den
         // Wörtern genau das Geheimnis dieser Rechnung ergibt — sonst bleibt es beim Wiederfinden.
@@ -713,7 +716,7 @@ const Mint: Component<{
             host: mintServer,
             index: nextCashAddressSecretIndex(mintServer) - 1,
             withdrawLink: info.withdrawLink,
-            netMsat: amount.netMsat,
+            netMsat: netto,
             seit: Date.now()
           }
           if (scheinDerRechnung(r)?.ck1 === minted.secret) merkeRechnung(r)

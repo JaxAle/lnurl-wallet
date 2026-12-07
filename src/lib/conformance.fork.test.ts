@@ -20,9 +20,16 @@ import {schnorr} from '@noble/curves/secp256k1.js'
 import {encodeCk1} from './recoverableNotes'
 import {signNoteOwnership} from './signature'
 import {configurePubkeySecretProvider} from './secrets'
-import {fetchInvoiceVerification} from './mintRequest'
+import {
+  fetchInvoiceVerification,
+  fetchPayRequest,
+  requestInvoice
+} from './mintRequest'
+import {hashK1} from './signature'
+import {noteRef} from './spend'
 import {
   decodeBolt11AmountMsat,
+  decodeBolt11PaymentHash,
   isBolt11Invoice,
   isPreimage,
   sameInvoice
@@ -395,3 +402,100 @@ describe.skipIf(!da)('Conformance-Vektoren', () => {
     c.expect
   ])
 })
+
+// Aufladen (Fork, 2026-12-07): payRequest lesen (Gebühr, Schlüssel, Abhebe-Link), Rechnung mit Ausgabe
+// anfordern, bezahlt melden lassen, Schein nachfragen — mit Gebühr 1 Sat + 1 %, in beiden Runden.
+describe.skipIf(!da || !da_neu)('Aufladen in beiden Runden', () => {
+  for (const [name, pfad] of [
+    ['alte Runde (0.17)', MOCK],
+    ['neue Runde (0.19)', MOCK_NEU]
+  ] as const) {
+    for (const form of ['Kurzform h', 'cp1'] as const)
+      it(`${name}: aufladen mit ${form}`, async () => {
+        vergissRunden()
+        const {createMockMint} = await import(/* @vite-ignore */ pfad)
+        const mint: Mint = await createMockMint({
+          baseFeeMsat: 1000,
+          feePpm: 10_000
+        })
+        try {
+          const info = await fetchPayRequest(
+            `${mint.url}/.well-known/lnurlp/mint`
+          )
+          expect(info.withdrawLink).toBeTruthy()
+          expect(info.mintPubkey).toBe((mint.state as any).pubkey)
+          expect(info.mintFee).toEqual({baseFeeMsat: 1000, feePpm: 10_000})
+          const netto = 21_000
+          const brutto = grossUpForMintFee(netto, info.mintFee!)
+          expect(applyMintFee(brutto, info.mintFee!)).toBeGreaterThanOrEqual(
+            netto
+          )
+
+          const k1 = bytesToHex(randomBytes(32))
+          const h = hashK1(k1)
+          const r =
+            form === 'cp1'
+              ? await requestInvoice(info, brutto, noteRef(h))
+              : await requestInvoice(info, brutto, h, true)
+          expect(decodeBolt11AmountMsat(r.pr)).toBe(brutto)
+          if (name.startsWith('neu'))
+            expect(r.creditMsat).toBe(applyMintFee(brutto, info.mintFee!))
+
+          ;(mint.state as any).settle(decodeBolt11PaymentHash(r.pr))
+          if (r.verify)
+            expect((await fetchInvoiceVerification(r.verify)).settled).toBe(
+              true
+            )
+          const schein = await fetchNoteInfo(
+            buildNoteUrl(info.withdrawLink!, k1, netto)
+          )
+          expect(schein.maxWithdrawable).toBe(
+            applyMintFee(brutto, info.mintFee!)
+          )
+          if (schein.c)
+            expect(
+              verifyNoteSignature(
+                k1,
+                schein.maxWithdrawable,
+                schein.c,
+                info.mintPubkey!,
+                info.withdrawLink
+              )
+            ).toBe(true)
+        } finally {
+          await mint.close()
+        }
+      })
+  }
+})
+
+describe.skipIf(!da_neu)(
+  'Aufladen: Stelle nennt weniger als ihre Gebühren',
+  () => {
+    it('neue Runde: Rechnung wird abgelehnt, bevor bezahlt wird', async () => {
+      vergissRunden()
+      const {createMockMint} = await import(/* @vite-ignore */ MOCK_NEU)
+      const mint: Mint = await createMockMint({
+        baseFeeMsat: 1000,
+        feePpm: 10_000,
+        extraFeeMsat: 500
+      })
+      try {
+        const info = await fetchPayRequest(
+          `${mint.url}/.well-known/lnurlp/mint`
+        )
+        const brutto = grossUpForMintFee(21_000, info.mintFee!)
+        await expect(
+          requestInvoice(
+            info,
+            brutto,
+            hashK1(bytesToHex(randomBytes(32))),
+            true
+          )
+        ).rejects.toThrow(/less than its advertised fees/)
+      } finally {
+        await mint.close()
+      }
+    })
+  }
+)
