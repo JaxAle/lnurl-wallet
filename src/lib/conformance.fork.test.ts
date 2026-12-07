@@ -8,7 +8,18 @@ import {bytesToHex, randomBytes} from '@noble/hashes/utils.js'
 
 import {isCs1WithAmount} from './recoverableNotes'
 import {verifyNoteSignature} from './signature'
-import {fetchNoteInfo, meltNote, rotateNote} from './request'
+import {
+  fetchNoteInfo,
+  meltNote,
+  mergeNotes,
+  rotateNote,
+  splitNote
+} from './request'
+import {bekannteRunde, vergissRunden} from './runde'
+import {schnorr} from '@noble/curves/secp256k1.js'
+import {encodeCk1} from './recoverableNotes'
+import {signNoteOwnership} from './signature'
+import {configurePubkeySecretProvider} from './secrets'
 import {fetchInvoiceVerification} from './mintRequest'
 import {
   decodeBolt11AmountMsat,
@@ -28,6 +39,14 @@ import {
   withoutK1
 } from './urls'
 import {applyMintFee, grossUpForMintFee, parseMintFee} from './fees'
+
+const MOCK_NEU = fileURLToPath(
+  new URL(
+    '../../../conformance/node_modules/lnurlcash-conformance-019/mock-mint/index.mjs',
+    import.meta.url
+  )
+)
+const da_neu = existsSync(MOCK_NEU)
 
 const MOCK = fileURLToPath(
   new URL(
@@ -139,6 +158,95 @@ describe.skipIf(!da)('Mock-Mint (Conformance)', () => {
     }
   })
 })
+
+// Fork (2026-12-07): beide Runden — alt (Conformance 0.17, wie lnurl.21linz.at) und neu (0.19, wie mint.600.wtf):
+// nachfragen, erneuern, teilen, zusammenlegen; Wert und Runde der Stelle geprüft, nicht nur geloggt.
+describe.skipIf(!da || !da_neu)('Tauschen in beiden Runden', () => {
+  for (const [name, pfad] of [
+    ['alte Runde (0.17)', MOCK],
+    ['neue Runde (0.19)', MOCK_NEU]
+  ] as const) {
+    it(`${name}: nachfragen, erneuern, teilen, zusammenlegen`, async () => {
+      vergissRunden()
+      const {createMockMint} = await import(/* @vite-ignore */ pfad)
+      const mint: Mint = await createMockMint({})
+      try {
+        const k1 = bytesToHex(randomBytes(32))
+        mint.state.creditNote(k1, 21_000)
+        const url = `${mint.url}/w?k1=${k1}&amount=21000`
+        const info = await fetchNoteInfo(url)
+        expect(info.maxWithdrawable).toBe(21_000)
+        expect(bekannteRunde(url)).toBe(name.startsWith('neu') ? 'neu' : 'alt')
+
+        const neu = await rotateNote(info.callback, k1)
+        expect(
+          (await fetchNoteInfo(`${mint.url}/w?k1=${neu.k1}`)).maxWithdrawable
+        ).toBe(21_000)
+
+        const teil = await splitNote(info.callback, [neu.k1], 8_000)
+        expect(
+          (await fetchNoteInfo(`${mint.url}/w?k1=${teil.k1}`)).maxWithdrawable
+        ).toBe(8_000)
+        expect(
+          (await fetchNoteInfo(`${mint.url}/w?k1=${teil.change}`))
+            .maxWithdrawable
+        ).toBe(13_000)
+
+        const eins = await mergeNotes(info.callback, [teil.k1, teil.change])
+        expect(
+          (await fetchNoteInfo(`${mint.url}/w?k1=${eins.k1}`)).maxWithdrawable
+        ).toBe(21_000)
+      } finally {
+        await mint.close()
+      }
+    })
+  }
+})
+
+// Scheine aus den zwölf Wörtern werden über einen Schlüssel ausgegeben (ck1). Die neue Runde bindet die
+// Ausgabe-Unterschrift an die Domain — prüfen, ob der Fork solche Scheine dort erneuern kann.
+describe.skipIf(!da || !da_neu)(
+  'Schlüssel-Scheine (ck1) in beiden Runden',
+  () => {
+    const ck1Fuer = (domain: string) => {
+      const sk = schnorr.utils.randomSecretKey()
+      const o = signNoteOwnership(sk, domain)
+      return encodeCk1(o.pubkeyXOnly, o.signature)
+    }
+    for (const [name, pfad] of [
+      ['alte Runde (0.17)', MOCK],
+      ['neue Runde (0.19)', MOCK_NEU]
+    ] as const) {
+      it(`${name}: ck1 nachfragen und erneuern`, async () => {
+        vergissRunden()
+        const {createMockMint} = await import(/* @vite-ignore */ pfad)
+        const mint: Mint = await createMockMint({})
+        const domain = new URL(mint.url).hostname
+        configurePubkeySecretProvider(() => ck1Fuer(domain))
+        try {
+          const k1 = ck1Fuer(domain)
+          mint.state.creditNote(k1, 21_000)
+          const url = `${mint.url}/w?k1=${k1}&amount=21000`
+          const info = await fetchNoteInfo(url)
+          expect(info.maxWithdrawable).toBe(21_000)
+          let ergebnis: unknown
+          try {
+            const neu = await rotateNote(info.callback, k1)
+            ergebnis = (await fetchNoteInfo(`${mint.url}/w?k1=${neu.k1}`))
+              .maxWithdrawable
+          } catch (e) {
+            ergebnis = `${(e as Error).name}: ${(e as Error).message}`
+          }
+          console.log(name, 'ck1 erneuert:', ergebnis)
+          expect(ergebnis).toBe(21_000)
+        } finally {
+          configurePubkeySecretProvider(() => null)
+          await mint.close()
+        }
+      })
+    }
+  }
+)
 
 // Vektoren: jede Art zählt bestanden/gesamt und nennt die ersten Abweichungen (Bestandsaufnahme, kein Urteil)
 const VEKT = fileURLToPath(

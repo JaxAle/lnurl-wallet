@@ -17,17 +17,30 @@ export const configureNetworkGuard = (guard: NetworkGuard): void => {
 // Defaults to fetch with redirects exposed to this module; a host configures
 // this once at startup. A custom transport is trusted to do the same rather
 // than following a redirect before its destination has passed the URL policy.
-// `method` defaults to GET at every call site except the LUD-25 username
-// registration endpoints (addresses.ts), the one place in this kit that isn't
-// a plain k1-bearing GET callback (see 25.md's Seed & derivation).
+// `method` is GET for lookups, melts and invoice requests. A swap, an
+// internal transfer (luds 67fbf61) and LUD-26's registration send their
+// parameters as `body`, application/x-www-form-urlencoded, with POST, PUT or
+// DELETE. A custom transport must send that body, or they fail at the
+// SERVICE as a missing field.
 export type Transport = (
   url: string,
   signal: AbortSignal,
-  method: string
+  method: string,
+  body?: string
 ) => Promise<Response>
 
-let transport: Transport = (url, signal, method) =>
-  fetch(url, {signal, method, redirect: 'manual'})
+let transport: Transport = (url, signal, method, body) =>
+  fetch(url, {
+    signal,
+    method,
+    redirect: 'manual',
+    ...(body === undefined
+      ? {}
+      : {
+          body,
+          headers: {'content-type': 'application/x-www-form-urlencoded'}
+        })
+  })
 
 export const configureTransport = (next: Transport): void => {
   transport = next
@@ -39,12 +52,13 @@ const MAX_BODY_BYTES = 1_048_576
 
 const fetchResponse = async (
   url: string,
-  method: string
+  method: string,
+  body?: string
 ): Promise<Response> => {
   try {
     // bounded wait: without a timeout a hung service would freeze whatever
     // flow called this (lookup, refresh, melt) forever
-    return await transport(url, AbortSignal.timeout(30_000), method)
+    return await transport(url, AbortSignal.timeout(30_000), method, body)
   } catch (err) {
     // transport failures are ambiguous for a mutating request (see
     // AmbiguousMintError) - the request may have arrived before the failure
@@ -61,12 +75,21 @@ const fetchResponse = async (
 
 const fetchFollowingSafeRedirects = async (
   startUrl: string,
-  method: string
+  method: string,
+  body?: string
 ): Promise<Response> => {
   let current = startUrl
+  // A request carrying a spend never follows a redirect to another host
+  // (luds fd80cdd): whoever the mint's host sends it on to could redeem it.
+  // A melt carries it in the URL, a swap or internal transfer in its body.
+  const carriesSpend =
+    new URL(startUrl).searchParams.has('k1') ||
+    (body !== undefined && new URLSearchParams(body).has('k1'))
+  const spendHost = carriesSpend ? new URL(startUrl).host : null
   let currentMethod = method
+  let currentBody = body
   for (let redirects = 0; ; redirects++) {
-    const response = await fetchResponse(current, currentMethod)
+    const response = await fetchResponse(current, currentMethod, currentBody)
     const redirected =
       response.type === 'opaqueredirect' ||
       REDIRECT_STATUSES.has(response.status)
@@ -94,6 +117,11 @@ const fetchFollowingSafeRedirects = async (
         'The service redirected somewhere this wallet will not fetch.'
       )
     }
+    if (spendHost !== null && new URL(next).host !== spendHost) {
+      throw new AmbiguousMintError(
+        'The service redirected a request carrying a note secret to another host.'
+      )
+    }
     await response.body?.cancel().catch(() => {})
     // Match fetch's redirect method rules while keeping every destination
     // visible for admission here: 303 changes any non-HEAD request to GET,
@@ -104,6 +132,7 @@ const fetchFollowingSafeRedirects = async (
         currentMethod === 'POST')
     ) {
       currentMethod = 'GET'
+      currentBody = undefined
     }
     current = next
   }
@@ -179,7 +208,8 @@ export type FetchedJson = {status: number; body: any}
 // instead of each call site reimplementing them.
 export const fetchJson = async (
   url: string | URL,
-  method: string = 'GET'
+  method: string = 'GET',
+  body?: string
 ): Promise<FetchedJson> => {
   networkGuard()
   if (!isAllowedServiceUrl(url.toString())) {
@@ -187,18 +217,35 @@ export const fetchJson = async (
       'The service provided a URL this wallet will not fetch (not an allowed https/http address).'
     )
   }
-  const res = await fetchFollowingSafeRedirects(url.toString(), method)
-  const body = await readBoundedJson(res)
-  return {status: res.status, body}
+  const res = await fetchFollowingSafeRedirects(url.toString(), method, body)
+  // a 404 is a route the SERVICE does not have - nothing was processed - and
+  // often an HTML page: its status is the answer, whatever the body
+  if (res.status === 404) {
+    try {
+      return {status: 404, body: await readBoundedJson(res)}
+    } catch {
+      return {status: 404, body: null}
+    }
+  }
+  return {status: res.status, body: await readBoundedJson(res)}
 }
 
+// A form body: a record, or entries where a key repeats (a swap's k1, p
+// and amount), sent in order.
+export type FormBody = Record<string, string> | [string, string][]
+
 // the one choke point every LNURLcash request in this kit goes through -
-// lookups, melt, split, merge, rotate, verify, minting.
+// lookups, melt, swaps, verify, minting.
 export const lnurlFetch = async (
   url: string | URL,
-  method: string = 'GET'
+  method: string = 'GET',
+  form?: FormBody
 ): Promise<any> => {
-  const {body} = await fetchJson(url, method)
+  const {body} = await fetchJson(
+    url,
+    method,
+    form === undefined ? undefined : new URLSearchParams(form).toString()
+  )
   if (body?.status === 'ERROR') {
     throw new ServiceError(typeof body.reason === 'string' ? body.reason : '')
   }

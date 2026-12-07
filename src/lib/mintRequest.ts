@@ -1,3 +1,4 @@
+import {flach} from './runde'
 import {lnurlFetch} from './net'
 import type {MintFee} from './fees'
 import {parseMintFee, withinMintFeeBand} from './fees'
@@ -54,12 +55,22 @@ export type PayRequestInfo = {
 }
 
 export const fetchPayRequest = async (url: string): Promise<PayRequestInfo> => {
-  const body = await lnurlFetch(url)
+  // Fork: neue Runde (lnurlcash-Objekt mit withdrawLink, mintPubkey, fees) auf die alte Form bringen (runde.ts)
+  const body = flach(url, await lnurlFetch(url))
   if (body?.tag !== 'payRequest' || typeof body.callback !== 'string') {
     throw new Error('Not a payRequest (unexpected response).')
   }
+  // neue Runde: Gebühren als {base_msat, ppm} im lnurlcash-Objekt statt „Mint fees:“ in den Metadaten
   const mintFee =
-    typeof body.metadata === 'string' ? parseMintFee(body.metadata) : null
+    (typeof body.metadata === 'string' ? parseMintFee(body.metadata) : null) ??
+    (body.fees &&
+    Number.isFinite(body.fees.base_msat) &&
+    Number.isFinite(body.fees.ppm)
+      ? {
+          baseFeeMsat: Number(body.fees.base_msat),
+          feePpm: Number(body.fees.ppm)
+        }
+      : null)
   const internalTransfer =
     typeof body.metadata === 'string'
       ? parseInternalTransferHint(body.metadata)

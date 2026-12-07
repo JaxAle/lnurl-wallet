@@ -18,6 +18,7 @@ import {
   ServiceError,
   classifyNoteError
 } from './errors'
+import {flach, rundeVon, setzeRunde, type Runde} from './runde'
 import {
   generateSecret,
   generatePubkeySecret,
@@ -103,7 +104,8 @@ const requestNoteInfoByRef = async (
   lookupUrl.searchParams.delete('amount')
   lookupUrl.searchParams.delete('c')
   lookupUrl.searchParams.set('p', value)
-  const body = await lnurlFetch(lookupUrl)
+  // Fork: neue Runde (lnurlcash-Objekt) auf die alte Form bringen, Runde der Stelle merken (runde.ts)
+  const body = flach(url, await lnurlFetch(lookupUrl))
   if (body.k1 !== undefined) {
     throw new Error('SERVICE returned k1 in a hash-only lookup response.')
   }
@@ -318,7 +320,7 @@ export type MintAddressInfo = {
 export const fetchMintAddress = async (
   url: string
 ): Promise<MintAddressInfo> => {
-  const body = await lnurlFetch(url)
+  const body = flach(url, await lnurlFetch(url))
   if (
     body?.tag !== 'withdrawRequest' ||
     typeof body.callback !== 'string' ||
@@ -363,9 +365,14 @@ export type WithdrawSuccessResponse = {
   verify?: string
 }
 
+// Fork (2026-12-07): `neu` sind die Parameter für die neue Runde (Tausch als POST mit k1…, p, amount, p im
+// Body, luds 67fbf61); fehlt es, ist es ein Einschmelzen (GET mit pr) — das bleibt in beiden Runden ein GET.
+// Welche Runde die Stelle spricht, weiß runde.ts. Lehnt eine Stelle den alten Weg mit „A swap is a POST …“
+// ab, hat sie nichts ausgeführt: dann einmal auf dem neuen Weg.
 const callbackRequest = async (
   callback: string,
-  params: [string, string][]
+  params: [string, string][],
+  neu?: [string, string][]
 ): Promise<WithdrawSuccessResponse> => {
   // Every mutation below is a bearer operation and therefore needs at least
   // one non-empty k1. Fail locally with the same actionable message as a
@@ -383,11 +390,29 @@ const callbackRequest = async (
   } catch {
     throw new Error('The service provided an invalid callback URL.')
   }
-  // append (not set): merge repeats the k1 param
-  for (const [key, value] of params) cbUrl.searchParams.append(key, value)
+  const sende = async (runde: Runde): Promise<any> => {
+    if (runde === 'neu' && neu) return lnurlFetch(cbUrl, 'POST', neu)
+    const getUrl = new URL(cbUrl)
+    // append (not set): merge repeats the k1 param
+    for (const [key, value] of params) getUrl.searchParams.append(key, value)
+    return lnurlFetch(getUrl)
+  }
   let body: any
   try {
-    body = await lnurlFetch(cbUrl)
+    const runde: Runde = neu ? rundeVon(callback) : 'alt'
+    try {
+      body = await sende(runde)
+    } catch (err) {
+      if (
+        neu &&
+        runde === 'alt' &&
+        err instanceof ServiceError &&
+        /swap is a POST/i.test(err.reason)
+      ) {
+        setzeRunde(callback, 'neu')
+        body = await sende('neu')
+      } else throw err
+    }
   } catch (err) {
     // a k1 already mid-melt (see meltNote) rejects any other callback
     // naming it with this exact reason string, verbatim per spec
@@ -402,6 +427,8 @@ const callbackRequest = async (
   if (body?.status !== 'OK') {
     throw new AmbiguousMintError('Operation was not confirmed by the service.')
   }
+  // neue Runde: Zertifikate als Liste je Ausgabe, in Reihenfolge → c, c2 wie in der alten
+  if (Array.isArray(body.c)) body = {...body, c: body.c[0], c2: body.c[1]}
   return body as WithdrawSuccessResponse
 }
 
@@ -474,10 +501,17 @@ export const rotateNoteWithHash = async (
   h: string,
   short = false
 ): Promise<HashedMutationResult> => {
-  const body = await callbackRequest(callback, [
-    ['k1', k1],
-    ['p1', refOf(h, short)]
-  ])
+  const body = await callbackRequest(
+    callback,
+    [
+      ['k1', k1],
+      ['p1', refOf(h, short)]
+    ],
+    [
+      ['k1', k1],
+      ['p', refOf(h, short)]
+    ]
+  )
   const signature = mutationSignature(body, 'c', h)
   return signature === undefined ? {} : {signature}
 }
@@ -495,12 +529,21 @@ export const splitNoteWithHash = async (
   h2: string,
   short = false
 ): Promise<HashedSplitResult> => {
-  const body = await callbackRequest(callback, [
-    ...k1s.map((k1): [string, string] => ['k1', k1]),
-    ['amount', String(amountMsat)],
-    ['p1', refOf(h, short)],
-    ['p2', refOf(h2, short)]
-  ])
+  const body = await callbackRequest(
+    callback,
+    [
+      ...k1s.map((k1): [string, string] => ['k1', k1]),
+      ['amount', String(amountMsat)],
+      ['p1', refOf(h, short)],
+      ['p2', refOf(h2, short)]
+    ],
+    [
+      ...k1s.map((k1): [string, string] => ['k1', k1]),
+      ['p', refOf(h, short)],
+      ['amount', String(amountMsat)],
+      ['p', refOf(h2, short)]
+    ]
+  )
   const signature = mutationSignature(body, 'c', h)
   const changeSignature = mutationSignature(body, 'c2', h2)
   return {
@@ -515,10 +558,11 @@ export const mergeNotesWithHash = async (
   h: string,
   short = false
 ): Promise<HashedMutationResult> => {
-  const body = await callbackRequest(callback, [
-    ...k1s.map((k1): [string, string] => ['k1', k1]),
-    ['p1', refOf(h, short)]
-  ])
+  const body = await callbackRequest(
+    callback,
+    [...k1s.map((k1): [string, string] => ['k1', k1]), ['p1', refOf(h, short)]],
+    [...k1s.map((k1): [string, string] => ['k1', k1]), ['p', refOf(h, short)]]
+  )
   const signature = mutationSignature(body, 'c', h)
   return signature === undefined ? {} : {signature}
 }

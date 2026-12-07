@@ -251,16 +251,29 @@ export const encodeCs1WithAmount = (
 ): string =>
   encodeFixed(`cs${encodeBolt11AmountSuffix(amountMsat)}`, signature, 65)
 
+// Fork (2026-12-07): seit luds fd80cdd trägt ein cs1 die Zeit seiner Unterschrift — 69 Bytes, r || s ||
+// recovery-id || u32 t (big-endian), unterschrieben über LNURLcash:<domain>:<amount_msat>:<hex(Q)>:<t>.
+// Gelesen wird es hier, damit ein Tausch an einer Stelle der neuen Runde nicht als „unbestätigt“ gilt;
+// `signature` sind dann die ersten 65 Bytes, `zeit` das t. Die Echtheitsprüfung (signature.ts) kennt die
+// neue Nachricht noch nicht — solche Scheine gelten bis dahin als nicht offline prüfbar.
 export const decodeCs1WithAmount = (
   value: string
-): {amountMsat: number; signature: Uint8Array} | null => {
+): {amountMsat: number; signature: Uint8Array; zeit?: number} | null => {
   const trimmed = value.trim().toLowerCase()
   const sep = trimmed.lastIndexOf('1')
   if (sep < 2 || !trimmed.slice(0, sep).startsWith('cs')) return null
   const amountMsat = decodeBolt11AmountSuffix(trimmed.slice(2, sep))
   if (amountMsat === null) return null
   const signature = decodeFixed(trimmed.slice(0, sep), trimmed, 65)
-  return signature ? {amountMsat, signature} : null
+  if (signature) return {amountMsat, signature}
+  const mitZeit = decodeFixed(trimmed.slice(0, sep), trimmed, 69)
+  if (!mitZeit) return null
+  const zeit = new DataView(
+    mitZeit.buffer,
+    mitZeit.byteOffset + 65,
+    4
+  ).getUint32(0, false)
+  return {amountMsat, signature: mitZeit.slice(0, 65), zeit}
 }
 
 export const isCs1WithAmount = (value: string): boolean =>
