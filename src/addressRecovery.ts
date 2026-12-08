@@ -15,7 +15,14 @@ import {
 } from './lnurlcash'
 import {gapLimit} from './gapLimit'
 import {msatToSats} from './helpers'
-import {markAddressScanned} from './addressRegistry'
+import {markAddressScanned, registeredAddresses} from './addressRegistry'
+import {stellenWurzelFuer} from './cashSecrets'
+import {
+  anteilKnoten,
+  anteilScheinGeheimnis,
+  anteilScheinQ,
+  anteilVon
+} from './lib/anteile'
 import type {Bearer, ActivityKind} from './storage'
 import type {NewBearer} from './WalletContext'
 
@@ -70,6 +77,12 @@ export const scanRegisteredAddress = async (
   opts: {startIndex?: number} = {}
 ): Promise<AddressScanOutcome> => {
   const startFloor = opts.startIndex ?? 0
+  // Fork (8.12.): Adresse der neuen Runde — Eingänge liegen auf ihrem Anteil (lib/anteile.ts)
+  const reg = registeredAddresses().find(
+    a => a.server === server && a.username === username
+  )
+  if (reg?.anteil !== undefined)
+    return scanAnteil(server, username, reg.anteil, existing, startFloor)
   // cashAddressBranch/cashAddressSecretAtIndex derive under the bare host
   // (serverOf, same as this function's own `host` below) - never `server`
   // itself, which callers pass as a full origin (TrustedMint.server/
@@ -243,6 +256,106 @@ export const scanRegisteredAddress = async (
     serviceHint,
     highestIndex,
     nextScanIndex: Math.max(startIndex, (highestIndex ?? -1) + 1)
+  }
+}
+
+const scanAnteil = async (
+  server: string,
+  username: string,
+  anteil: number,
+  existing: Bearer[],
+  startFloor: number
+): Promise<AddressScanOutcome> => {
+  const leer = (error: string): AddressScanOutcome => ({
+    server,
+    username,
+    recovered: [],
+    highestIndex: null,
+    checkedFrom: startFloor,
+    serviceHint: null,
+    nextScanIndex: startFloor,
+    error
+  })
+  const wurzel = stellenWurzelFuer(server)
+  if (!wurzel)
+    return leer(
+      'No seed-derived key is loaded for this wallet - restore or re-enter your seed first.'
+    )
+  const knoten = anteilKnoten(wurzel, anteil)
+  const a = anteilVon(knoten)
+  let withdrawUrl: string
+  try {
+    const info = await fetchPayRequest(
+      new URL('/.well-known/lnurlp/mint', server).toString()
+    )
+    if (!info.withdrawLink)
+      return leer('This mint does not advertise LNURLcash minting.')
+    withdrawUrl = fromLud17(info.withdrawLink)
+  } catch (err) {
+    return leer((err as Error).message)
+  }
+  const recovered: NewBearer[] = []
+  let highestIndex: number | null = null
+  try {
+    const results = await scanForAddressNotes(
+      withdrawUrl,
+      i => anteilScheinQ(a, i),
+      NOTE_PURPOSE_LIGHTNING_ADDRESS,
+      {
+        gapLimit: gapLimit(),
+        startIndex: startFloor,
+        checkBehind: true,
+        onFound: r => {
+          highestIndex = Math.max(highestIndex ?? -1, r.index)
+        },
+        onSpent: i => {
+          highestIndex = Math.max(highestIndex ?? -1, i)
+        }
+      }
+    )
+    for (const r of results) {
+      const o = signNoteOwnership(
+        anteilScheinGeheimnis(knoten, r.index),
+        withdrawUrl
+      )
+      const url = withNewK1(
+        withdrawUrl,
+        encodeCk1(o.pubkeyXOnly, o.signature),
+        r.info.maxWithdrawable,
+        r.info.c
+      )
+      if (
+        existing.some(
+          b =>
+            serverOf(b.url) === serverOf(url) &&
+            k1SpendsNote(noteK1(b.url), o.pubkeyXOnly)
+        )
+      )
+        continue
+      recovered.push({
+        url,
+        callback: r.info.callback,
+        amount: r.info.maxWithdrawable,
+        verified: true,
+        mintPubkey: r.info.mintPubkey
+      })
+    }
+  } catch (err) {
+    return {
+      ...leer((err as Error).message),
+      recovered,
+      highestIndex,
+      nextScanIndex: Math.max(startFloor, (highestIndex ?? -1) + 1)
+    }
+  }
+  return {
+    server,
+    username,
+    recovered,
+    highestIndex,
+    checkedFrom: startFloor,
+    serviceHint: null,
+    nextScanIndex: Math.max(startFloor, (highestIndex ?? -1) + 1)
   }
 }
 

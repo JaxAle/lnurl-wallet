@@ -1,3 +1,4 @@
+import {stellenWurzel} from './lib/anteile'
 import {HDKey} from '@scure/bip32'
 import {deriveDomainBranchNode} from './lib/branchDerivation'
 import {
@@ -59,6 +60,10 @@ export const setCashRoot = (node: HDKey | null): void => {
 }
 
 export const hasCashRoot = (): boolean => cashRoot !== null
+
+// Fork (8.12.): Wurzel S einer Stelle für Adressen der neuen Runde (lib/anteile.ts) — null ohne geladene Wörter
+export const stellenWurzelFuer = (server: string): HDKey | null =>
+  cashRoot ? stellenWurzel(cashRoot, server) : null
 
 // per-SERVICE "next index to use" counter for a wallet-initiated key-path
 // output (see nextCashAddressSecret below) - not secret (an index reveals

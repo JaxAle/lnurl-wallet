@@ -191,7 +191,8 @@ const isRateLimited = (err: unknown): boolean =>
 // resolves one for a given trusted mint).
 export const scanForAddressNotes = async (
   withdrawUrl: string,
-  branch: Cx1,
+  // Fork (8.12.): statt Zweig + Zweck auch eine Funktion index → Q, für Anteile der neuen Runde (anteile.ts)
+  branch: Cx1 | ((index: number) => Uint8Array),
   purpose: ScanPurpose,
   opts: AddressScanOptions = {}
 ): Promise<AddressScanResult[]> => {
@@ -209,15 +210,23 @@ export const scanForAddressNotes = async (
   ): Promise<'found' | 'unknown' | 'spent'> => {
     for (;;) {
       opts.onProgress?.(index)
-      const pubkey = deriveNotePubkey(
-        branch.pubkeyXOnly,
-        branch.chainCode,
-        purpose,
-        index
-      )
+      const pubkey =
+        typeof branch === 'function'
+          ? branch(index)
+          : deriveNotePubkey(
+              branch.pubkeyXOnly,
+              branch.chainCode,
+              purpose,
+              index
+            )
       const cp1 = encodeCp1(pubkey)
       try {
         const info = await fetchNoteInfoByPubkey(withdrawUrl, cp1)
+        // neue Runde (luds fd80cdd): verbraucht oder im Abfluss = Wert 0 — benutzt, nichts zu holen
+        if (!(info.maxWithdrawable > 0)) {
+          opts.onSpent?.(index)
+          return 'spent'
+        }
         const result: AddressScanResult = {index, cp1, info}
         found.push(result)
         opts.onFound?.(result)

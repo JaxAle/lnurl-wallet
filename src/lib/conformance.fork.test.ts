@@ -42,10 +42,26 @@ import {
   resolveMintInput,
   resolveNoteInput,
   toBech32Lnurl,
+  fromLud17,
   withNewK1,
   withoutK1
 } from './urls'
 import {applyMintFee, grossUpForMintFee, parseMintFee} from './fees'
+import {HDKey} from '@scure/bip32'
+import {lnurlFetch} from './net'
+import {scanForAddressNotes} from './addresses'
+import {
+  anteilKnoten,
+  anteilScheinGeheimnis,
+  anteilScheinQ,
+  anteilVon,
+  fragAnteil,
+  freierAnteil,
+  gibAdresseFrei,
+  meldeAdresseAn,
+  stellenWurzel,
+  zieheAdresseUm
+} from './anteile'
 import {
   canPayInternally,
   isRegisteredAddress,
@@ -604,3 +620,100 @@ describe.skipIf(!da_neu)(
     })
   }
 )
+
+// Adressen der neuen Runde (anteile.ts) gegen die Mock-Mint 0.19 mit Adressgebühr: anmelden (pr), Gebühr
+// bezahlen, Zahlung empfangen, auf dem Anteil finden und ausgeben, mit npub umziehen, freigeben.
+describe.skipIf(!da_neu)('Adresse anlegen (neue Runde)', () => {
+  it('anmelden, empfangen, finden, ausgeben, umziehen, freigeben', async () => {
+    vergissRunden()
+    const {createMockMint} = await import(/* @vite-ignore */ MOCK_NEU)
+    const mint: Mint = await createMockMint({addressFeeMsat: 21_000})
+    const settle = (pr: string) =>
+      (mint.state as any).settle(decodeBolt11PaymentHash(pr))
+    try {
+      const root = HDKey.fromMasterSeed(randomBytes(32)).derive("m/139'")
+      const wurzel = stellenWurzel(root, mint.url)
+      const n = await freierAnteil(mint.url, wurzel)
+      expect(n).toBe(0)
+      const k0 = anteilKnoten(wurzel, n)
+
+      await expect(meldeAdresseAn(mint.url, 'deswüisegn', k0)).rejects.toThrow(
+        /Umlaute/
+      )
+      const {pr} = await meldeAdresseAn(mint.url, 'bob', k0)
+      expect(pr && decodeBolt11AmountMsat(pr)).toBe(21_000)
+      // vor der Gebühr unbekannt, danach gilt sie; Wiederholung ohne pr
+      await expect(
+        fetchPayRequest(`${mint.url}/.well-known/lnurlp/bob`)
+      ).rejects.toThrow()
+      settle(pr!)
+      expect(await meldeAdresseAn(mint.url, 'bob', k0)).toEqual({})
+      expect(await fragAnteil(mint.url, anteilVon(k0))).toEqual({
+        stand: 'angemeldet',
+        name: 'bob'
+      })
+
+      // jemand zahlt 10 Sats an bob
+      const bob = await fetchPayRequest(`${mint.url}/.well-known/lnurlp/bob`)
+      expect(bob.withdrawLink).toBeTruthy()
+      const rech = await lnurlFetch(`${bob.callback}?amount=10000`)
+      settle(rech.pr)
+
+      // finden und mit dem Schlüssel des Anteils ausgeben
+      const withdrawUrl = fromLud17(bob.withdrawLink!)
+      const funde = await scanForAddressNotes(
+        withdrawUrl,
+        i => anteilScheinQ(anteilVon(k0), i),
+        0 as any,
+        {gapLimit: 3}
+      )
+      expect(funde.map(f => [f.index, f.info.maxWithdrawable])).toEqual([
+        [0, 10_000]
+      ])
+      const sk = anteilScheinGeheimnis(k0, 0)
+      const o = signNoteOwnership(sk, withdrawUrl)
+      const neu = await rotateNote(
+        funde[0]!.info.callback,
+        encodeCk1(o.pubkeyXOnly, o.signature)
+      )
+      expect(
+        (await fetchNoteInfo(`${mint.url}/w?k1=${neu.k1}`)).maxWithdrawable
+      ).toBe(10_000)
+      // der ausgegebene Schein zählt nun als verbraucht, nicht als Fund
+      expect(
+        await scanForAddressNotes(
+          withdrawUrl,
+          i => anteilScheinQ(anteilVon(k0), i),
+          0 as any,
+          {gapLimit: 3}
+        )
+      ).toEqual([])
+
+      // nachträglich ein npub: Umzug auf einen frischen Anteil, ohne Gebühr
+      const k1 = anteilKnoten(wurzel, await freierAnteil(mint.url, wurzel, 1))
+      await zieheAdresseUm(
+        mint.url,
+        'bob',
+        k0,
+        k1,
+        'npub1x2z9n0u2t0kl5xsrqp3x6z0w3m7hcfk4n7a8a5yw3dw7n3dz4cqqsxvx4y'
+      )
+      expect(await fragAnteil(mint.url, anteilVon(k1))).toEqual({
+        stand: 'angemeldet',
+        name: 'bob'
+      })
+      expect(await fragAnteil(mint.url, anteilVon(k0))).toEqual({
+        stand: 'verbraucht'
+      })
+
+      // freigeben: Name weg, Anteil bleibt verbraucht
+      await gibAdresseFrei(mint.url, 'bob', k1)
+      await expect(
+        fetchPayRequest(`${mint.url}/.well-known/lnurlp/bob`)
+      ).rejects.toThrow()
+      expect(await freierAnteil(mint.url, wurzel)).toBe(2)
+    } finally {
+      await mint.close()
+    }
+  })
+})

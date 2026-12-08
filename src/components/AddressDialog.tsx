@@ -1,5 +1,5 @@
 import type {Component} from 'solid-js'
-import {Show, createMemo, createSignal} from 'solid-js'
+import {Show, createMemo, createSignal, onMount} from 'solid-js'
 
 import Dialog from './Dialog'
 import {useWallet} from '../WalletContext'
@@ -11,11 +11,30 @@ import {
   registerUsername,
   unregisterUsername
 } from '../lnurlcash'
-import {cashAddressBranch, cashAddressSecretAtIndex} from '../cashSecrets'
+import {
+  cashAddressBranch,
+  cashAddressSecretAtIndex,
+  stellenWurzelFuer
+} from '../cashSecrets'
+import {
+  anteilKnoten,
+  freierAnteil,
+  gibAdresseFrei,
+  istGueltigerName,
+  meldeAdresseAn,
+  zieheAdresseUm
+} from '../lib/anteile'
+import {fetchPayRequest} from '../lib/mintRequest'
+import {rundeVon} from '../lib/runde'
+import {decodeBolt11AmountMsat} from '../lib/bolt11'
+import {runAddressScan} from '../addressRecovery'
+import {setZuBezahlen} from '../roehren/rechnung'
+import {useNavigate} from '@solidjs/router'
 import {
   registeredAddresses,
   addRegisteredAddress,
   removeRegisteredAddress,
+  setAddressAutoScan,
   type RegisteredAddress
 } from '../addressRegistry'
 import {isValidNpub} from '../nostrAddress'
@@ -37,7 +56,17 @@ export type AddressDialogProps = {
 // the same seed-derived branch, see cashSecrets.ts's cashAddressBranch)
 // with or without one.
 const AddressDialog: Component<AddressDialogProps> = props => {
-  const {state} = useWallet()
+  const {state, bearers, addBearer, logActivity} = useWallet()
+  const navigate = useNavigate()
+  const OHNE_WOERTER =
+    'Dafür braucht die Wallet ihre zwölf Wörter — stell sie zuerst wieder her.'
+  // Fork (8.12.): welche Runde spricht die Stelle? Einmal ihr payRequest holen (runde.ts merkt es sich)
+  const istNeu = async (): Promise<boolean> => {
+    await fetchPayRequest(
+      new URL('/.well-known/lnurlp/mint', props.server).toString()
+    )
+    return rundeVon(props.server) === 'neu'
+  }
   const registered = createMemo(() =>
     registeredAddresses().find(a => a.server === props.server)
   )
@@ -58,6 +87,50 @@ const AddressDialog: Component<AddressDialogProps> = props => {
       notify('Das ist kein gültiger npub.', NotifyKind.ERROR)
       return
     }
+    if (!istGueltigerName(name)) {
+      notify(
+        'Nur Kleinbuchstaben a–z, Ziffern, „-“, „_“ und „.“ — keine Umlaute, nicht „mint“.',
+        NotifyKind.ERROR
+      )
+      return
+    }
+    setClaiming(true)
+    try {
+      if (await istNeu()) {
+        // neue Runde: frischer Anteil, Nachweis mit dessen Schlüssel, ggf. Gebühr per Rechnung
+        const wurzel = stellenWurzelFuer(props.server)
+        if (!wurzel) {
+          notify(OHNE_WOERTER, NotifyKind.ERROR)
+          return
+        }
+        const n = await freierAnteil(props.server, wurzel)
+        const {pr} = await meldeAdresseAn(
+          props.server,
+          name,
+          anteilKnoten(wurzel, n),
+          npubValue || undefined
+        )
+        addRegisteredAddress(props.server, name, npubValue || undefined, {
+          anteil: n,
+          gebuehrOffen: pr
+        })
+        // Eingänge holt sonst niemand ab: alle 15 Minuten nachsehen, solange die Wallet offen ist
+        setAddressAutoScan(props.server, name, 15)
+        notify(
+          pr
+            ? `${name}@${serverOf(props.server)} ist vorgemerkt — es fehlt nur noch die Gebühr.`
+            : `${name}@${serverOf(props.server)} gehört jetzt dir.`,
+          NotifyKind.SUCCESS
+        )
+        return
+      }
+    } catch (err) {
+      notify((err as Error).message, NotifyKind.ERROR)
+      return
+    } finally {
+      setClaiming(false)
+    }
+    // alte Runde (z. B. lnurl.21linz.at):
     // cashAddressBranch/cashAddressSecretAtIndex derive under the bare
     // host (serverOf), never props.server's own full origin directly - see
     // src/lib/urls.ts's serverOf for why a seed-derived branch must not
@@ -105,6 +178,42 @@ const AddressDialog: Component<AddressDialogProps> = props => {
   const [confirmUnclaim, setConfirmUnclaim] = createSignal(false)
 
   const unclaim = async (addr: RegisteredAddress) => {
+    if (addr.anteil !== undefined) {
+      const wurzel = stellenWurzelFuer(addr.server)
+      if (!wurzel) {
+        notify(OHNE_WOERTER, NotifyKind.ERROR)
+        return
+      }
+      setBusy(true)
+      try {
+        // erst abholen, was schon angekommen ist — danach sucht niemand mehr auf diesem Anteil
+        await runAddressScan(
+          addr.server,
+          addr.username,
+          bearers(),
+          {addBearer, logActivity},
+          {startIndex: 0}
+        )
+        if (!addr.gebuehrOffen)
+          await gibAdresseFrei(
+            addr.server,
+            addr.username,
+            anteilKnoten(wurzel, addr.anteil)
+          )
+        removeRegisteredAddress(addr.server, addr.username)
+        setConfirmUnclaim(false)
+        notify(
+          `${addr.username}@${serverOf(addr.server)} ist freigegeben.`,
+          NotifyKind.SUCCESS
+        )
+        props.onClose()
+      } catch (err) {
+        notify((err as Error).message, NotifyKind.ERROR)
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
     const proofKey = cashAddressSecretAtIndex(serverOf(addr.server), 0)
     if (!proofKey) {
       notify(
@@ -130,10 +239,125 @@ const AddressDialog: Component<AddressDialogProps> = props => {
     }
   }
 
+  // ---- neue Runde: offene Gebühr ----
+  // Ein wiederholtes Anmelden ist eine Wiederholung: solange die Gebühr offen ist, kommt dieselbe Rechnung,
+  // danach OK ohne Rechnung — so erfährt die Wallet, dass die Adresse gilt.
+  const gebuehrPruefen = async (addr: RegisteredAddress, leise = false) => {
+    const wurzel = stellenWurzelFuer(addr.server)
+    if (!wurzel || addr.anteil === undefined) return
+    setBusy(true)
+    try {
+      const {pr} = await meldeAdresseAn(
+        addr.server,
+        addr.username,
+        anteilKnoten(wurzel, addr.anteil),
+        addr.npub
+      )
+      if (pr) {
+        if (!leise)
+          notify('Die Gebühr ist noch nicht angekommen.', NotifyKind.ERROR)
+        return
+      }
+      addRegisteredAddress(addr.server, addr.username, addr.npub, {
+        anteil: addr.anteil
+      })
+      notify(
+        `${addr.username}@${serverOf(addr.server)} gehört jetzt dir.`,
+        NotifyKind.SUCCESS
+      )
+    } catch (err) {
+      if (!leise) notify((err as Error).message, NotifyKind.ERROR)
+    } finally {
+      setBusy(false)
+    }
+  }
+  // beim Öffnen einmal still nachsehen, ob die Gebühr inzwischen bezahlt ist
+  onMount(() => {
+    const a = registered()
+    if (a?.gebuehrOffen) void gebuehrPruefen(a, true)
+  })
+  const gebuehrBezahlen = (pr: string) => {
+    setZuBezahlen(pr)
+    props.onClose()
+    navigate('/bezahlen')
+  }
+  const gebuehrSats = (pr: string) => {
+    const m = decodeBolt11AmountMsat(pr)
+    return m === null ? '?' : (m / 1000).toLocaleString('de-DE')
+  }
+
+  // Eingänge an die Adresse jetzt abholen (sonst alle 15 Minuten von selbst, AddressAutoScanner)
+  const abholen = async (addr: RegisteredAddress) => {
+    setBusy(true)
+    try {
+      const r = await runAddressScan(
+        addr.server,
+        addr.username,
+        bearers(),
+        {addBearer, logActivity},
+        {startIndex: addr.nextScanIndex ?? 0}
+      )
+      if (r.error) notify(r.error, NotifyKind.ERROR)
+      else if (r.recovered.length === 0)
+        notify('Nichts Neues angekommen.', NotifyKind.SUCCESS)
+      else
+        notify(
+          `${r.recovered.length} ${r.recovered.length === 1 ? 'Schein' : 'Scheine'} abgeholt, zusammen ${(
+            r.recovered.reduce((s, n) => s + n.amount, 0) / 1000
+          ).toLocaleString('de-DE')} Sats.`,
+          NotifyKind.SUCCESS
+        )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // ---- neue Runde: Nostr nachträglich verknüpfen (Umzug auf einen frischen Anteil, ohne Gebühr) ----
+  const [neuerNpub, setNeuerNpub] = createSignal('')
+  const verknuepfen = async (addr: RegisteredAddress) => {
+    const wert = neuerNpub().trim()
+    if (!isValidNpub(wert)) {
+      notify('Das ist kein gültiger npub.', NotifyKind.ERROR)
+      return
+    }
+    const wurzel = stellenWurzelFuer(addr.server)
+    if (!wurzel || addr.anteil === undefined) {
+      notify(OHNE_WOERTER, NotifyKind.ERROR)
+      return
+    }
+    setBusy(true)
+    try {
+      // erst abholen, was auf dem alten Anteil liegt — gesucht wird danach nur noch auf dem neuen
+      await runAddressScan(
+        addr.server,
+        addr.username,
+        bearers(),
+        {addBearer, logActivity},
+        {startIndex: 0}
+      )
+      const n = await freierAnteil(addr.server, wurzel, addr.anteil + 1)
+      await zieheAdresseUm(
+        addr.server,
+        addr.username,
+        anteilKnoten(wurzel, addr.anteil),
+        anteilKnoten(wurzel, n),
+        wert
+      )
+      addRegisteredAddress(addr.server, addr.username, wert, {anteil: n})
+      setNeuerNpub('')
+      notify('Mit Nostr verknüpft.', NotifyKind.SUCCESS)
+    } catch (err) {
+      notify((err as Error).message, NotifyKind.ERROR)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   // Röhren-Bild statt des Original-Formulars (Steve, 2026-10-24): ein Feld, darunter die fertige Adresse
   // groß; angelegt steht sie groß da, mit Kopieren. Logik oben unverändert.
   const stelle = () => serverOf(props.server)
   const name = () => username().trim().toLowerCase()
+  const nameFalsch = () => !!name() && !istGueltigerName(name())
 
   return (
     <Dialog onClose={props.onClose}>
@@ -161,6 +385,12 @@ const AddressDialog: Component<AddressDialogProps> = props => {
               <p class="rz-adresse-gross" classList={{leer: !name()}}>
                 {name() || 'name'}@{stelle()}
               </p>
+              <Show when={nameFalsch()}>
+                <p class="rz-pruef-warnung">
+                  Nur Kleinbuchstaben a–z, Ziffern, „-“, „_“ und „.“ — keine
+                  Umlaute.
+                </p>
+              </Show>
               <p class="rz-hinweis">
                 Wer zuerst kommt, bekommt den Namen. Wer an diese Adresse zahlt,
                 zahlt in diese Wallet — einlösen kann nur sie.
@@ -189,7 +419,8 @@ const AddressDialog: Component<AddressDialogProps> = props => {
                   claiming() ||
                   offlineMode() ||
                   state() !== 'unlocked' ||
-                  !name()
+                  !name() ||
+                  nameFalsch()
                 }
                 onClick={() => void claim()}
               >
@@ -210,6 +441,39 @@ const AddressDialog: Component<AddressDialogProps> = props => {
                 Angelegt am{' '}
                 {new Date(addr().registeredAt).toLocaleDateString('de-AT')}
               </p>
+              <Show when={addr().gebuehrOffen}>
+                {pr => (
+                  <>
+                    <p class="rz-pruef-warnung">
+                      Noch nicht gültig: {stelle()} verlangt {gebuehrSats(pr())}{' '}
+                      Sats Gebühr. Erst wenn sie bezahlt ist, kommt Geld an.
+                    </p>
+                    <button
+                      type="button"
+                      class="rz-knopf an rz-weiter"
+                      disabled={busy()}
+                      onClick={() => gebuehrBezahlen(pr())}
+                    >
+                      <span class="lbl">Gebühr bezahlen</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="rz-leise rz-block rz-mitte"
+                      onClick={() => void copyToClipboard(pr())}
+                    >
+                      Rechnung kopieren (andere Wallet)
+                    </button>
+                    <button
+                      type="button"
+                      class="rz-leise rz-block rz-mitte"
+                      disabled={busy()}
+                      onClick={() => void gebuehrPruefen(addr())}
+                    >
+                      {busy() ? 'Fragt nach …' : 'Bezahlt? Nachsehen'}
+                    </button>
+                  </>
+                )}
+              </Show>
               <button
                 type="button"
                 class="rz-knopf an rz-weiter"
@@ -221,6 +485,51 @@ const AddressDialog: Component<AddressDialogProps> = props => {
               >
                 <span class="lbl">Adresse kopieren</span>
               </button>
+              <Show when={!addr().gebuehrOffen}>
+                <button
+                  type="button"
+                  class="rz-leise rz-block rz-mitte"
+                  disabled={busy()}
+                  onClick={() => void abholen(addr())}
+                >
+                  {busy() ? 'Sieht nach …' : 'Eingänge jetzt abholen'}
+                </button>
+              </Show>
+              <Show
+                when={
+                  addr().anteil !== undefined &&
+                  !addr().gebuehrOffen &&
+                  !addr().npub
+                }
+              >
+                <details class="rz-erweitert">
+                  <summary>Mit Nostr verknüpfen</summary>
+                  <input
+                    class="rz-feld"
+                    type="text"
+                    placeholder="npub1…"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck={false}
+                    value={neuerNpub()}
+                    onInput={e => setNeuerNpub(e.currentTarget.value)}
+                  />
+                  <p class="rz-hinweis">
+                    Die Adresse zieht dafür auf einen neuen Schlüssel um, ohne
+                    Gebühr; was schon angekommen ist, holt die Wallet vorher ab.
+                  </p>
+                  <button
+                    type="button"
+                    class="rz-knopf rz-weiter"
+                    disabled={busy() || !neuerNpub().trim()}
+                    onClick={() => void verknuepfen(addr())}
+                  >
+                    <span class="lbl">
+                      {busy() ? 'Einen Moment …' : 'Verknüpfen'}
+                    </span>
+                  </button>
+                </details>
+              </Show>
               <Show when={addr().npub}>
                 {npubValue => (
                   <button

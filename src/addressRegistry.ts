@@ -36,6 +36,11 @@ export type RegisteredAddress = {
   // (LUD-25's text/cpub, internalTransfer.ts's
   // parseInternalTransferHint) - never regresses
   nextScanIndex?: number
+  // Fork (8.12.): neue Runde — Nummer des Anteils S/0'/2/n' (lib/anteile.ts), unter dem die Adresse angemeldet
+  // ist; fehlt bei Adressen der alten Runde. `gebuehrOffen`: angemeldet, die Gebühr (pr) noch nicht bezahlt —
+  // bis dahin gilt die Adresse bei der Stelle nicht.
+  anteil?: number
+  gebuehrOffen?: string
 }
 
 // mirrors AUTO_LOCK_OPTIONS/AUTO_LOCK_LABEL's own shape (autoLock.ts) -
@@ -98,11 +103,17 @@ const readStored = (): RegisteredAddress[] => {
         typeof a?.nextScanIndex === 'number' && a.nextScanIndex >= 0
           ? a.nextScanIndex
           : undefined
+      const anteil =
+        Number.isInteger(a?.anteil) && a.anteil >= 0 ? a.anteil : undefined
+      const gebuehrOffen =
+        typeof a?.gebuehrOffen === 'string' ? a.gebuehrOffen : undefined
       return [
         {
           server,
           username,
           registeredAt: a.registeredAt,
+          ...(anteil !== undefined && {anteil}),
+          ...(gebuehrOffen && {gebuehrOffen}),
           ...(npub && {npub}),
           ...(autoScanMinutes && {autoScanMinutes}),
           ...(lastAutoScanAt && {lastAutoScanAt}),
@@ -135,7 +146,8 @@ const persist = (addresses: RegisteredAddress[]): void => {
 export const addRegisteredAddress = (
   server: string,
   username: string,
-  npub?: string
+  npub?: string,
+  neu?: {anteil: number; gebuehrOffen?: string}
 ): void => {
   const origin = normalizeOrigin(server)
   if (!origin) throw new Error('Not a valid mint address.')
@@ -145,14 +157,20 @@ export const addRegisteredAddress = (
   }
   const current = registeredAddresses()
   const existing = current.find(a => a.server === origin && a.username === name)
+  const zusatz = neu ? {anteil: neu.anteil, gebuehrOffen: neu.gebuehrOffen} : {}
   if (existing) {
-    if (existing.npub === npub) return
-    persist(current.map(a => (a === existing ? {...a, npub} : a)))
+    if (
+      existing.npub === npub &&
+      existing.anteil === neu?.anteil &&
+      existing.gebuehrOffen === neu?.gebuehrOffen
+    )
+      return
+    persist(current.map(a => (a === existing ? {...a, npub, ...zusatz} : a)))
     return
   }
   persist([
     ...current,
-    {server: origin, username: name, registeredAt: Date.now(), npub}
+    {server: origin, username: name, registeredAt: Date.now(), npub, ...zusatz}
   ])
 }
 
