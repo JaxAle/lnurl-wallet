@@ -28,7 +28,7 @@ import {useWallet} from '../WalletContext'
 import {merkeUnterwegs, unterwegs} from './einloesen'
 import {schickeLink, WARNUNG} from './weitergabe'
 import {gebunden} from './klaerung'
-import {scheinUeber, waehleSchein} from './abspalten'
+import {groessterBetrag, scheinUeber, waehleSchein} from './abspalten'
 import {zurueckholenAuftrag, zurueckzuholen} from './zurueckholen'
 import {createBetrag, Tastatur} from './Betrag'
 import Zaehlwerk from './Zaehlwerk'
@@ -77,7 +77,7 @@ const Senden: Component = () => {
     } catch {
       if (!verlassen)
         notify(
-          'Nicht eingefügt — tippe in der Blase auf „Einsetzen“.',
+          'Nicht eingefügt — tippe in der kleinen Blase auf „Einfügen“ bzw. „Einsetzen“.',
           NotifyKind.ERROR
         )
       return
@@ -102,14 +102,13 @@ const Senden: Component = () => {
   })
   const guthaben = () =>
     Math.floor(verfuegbar().reduce((a, b) => a + b.amount, 0) / 1000)
-  const groesster = () =>
-    Math.floor(Math.max(0, ...verfuegbar().map(b => b.amount)) / 1000)
+  const groesster = () => groessterBetrag(verfuegbar())
 
   const zuViel = () => betrag() > groesster()
   const grund = () =>
     betrag() > guthaben()
       ? `Mehr als dein Guthaben (${guthaben().toLocaleString('de-DE')})`
-      : `Kein einzelner Schein hat so viel — höchstens ${groesster().toLocaleString('de-DE')}`
+      : `Kein einzelner Schein gibt so viel her — höchstens ${groesster().toLocaleString('de-DE')} (1 Sat bleibt als Rest)`
 
   const weiter = async () => {
     const msat = betrag() * 1000

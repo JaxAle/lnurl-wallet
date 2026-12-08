@@ -15,7 +15,7 @@ import {notify, NotifyKind} from '../helpers'
 import {serverOf} from '../lnurlcash'
 import type {Bearer} from '../storage'
 import {useWallet} from '../WalletContext'
-import {scheinUeber, waehleSchein} from './abspalten'
+import {groessterBetrag, scheinUeber, waehleSchein} from './abspalten'
 import {createBetrag, Tastatur} from './Betrag'
 import {merkeUnterwegs} from './einloesen'
 import {gebunden} from './klaerung'
@@ -160,8 +160,7 @@ const Geschenkkarte: Component = () => {
   })
   const guthaben = () =>
     Math.floor(verfuegbar().reduce((a, b) => a + b.amount, 0) / 1000)
-  const groesster = () =>
-    Math.floor(Math.max(0, ...verfuegbar().map(b => b.amount)) / 1000)
+  const groesster = () => groessterBetrag(verfuegbar())
   const zuViel = () => betrag() > groesster()
 
   const pdf = (s: Bearer) =>
@@ -252,7 +251,7 @@ const Geschenkkarte: Component = () => {
                   <span>
                     {betrag() > guthaben()
                       ? `Mehr als dein Guthaben (${guthaben().toLocaleString('de-DE')})`
-                      : `Kein einzelner Schein hat so viel — höchstens ${groesster().toLocaleString('de-DE')}`}
+                      : `Kein einzelner Schein gibt so viel her — höchstens ${groesster().toLocaleString('de-DE')} (1 Sat bleibt als Rest)`}
                   </span>
                 </div>
               </Show>

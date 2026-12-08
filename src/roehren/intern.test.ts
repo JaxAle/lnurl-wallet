@@ -23,6 +23,11 @@ describe('Interne Überweisung — Auswahl', () => {
   it('sammelt der Reihe nach, bis es reicht', () => {
     expect(waehleIntern(s, 120_000).map(b => b.id)).toEqual(['1', '2'])
   })
+  it('nimmt einen Schein dazu, wenn sonst unter 1 Sat Rest bliebe', () => {
+    const k = [{...schein('k', 0), amount: 50_730}, schein('5', 5)]
+    expect(waehleIntern(k, 50_000).map(b => b.id)).toEqual(['k', '5'])
+    expect(waehleIntern([k[0]!], 50_000)).toEqual([])
+  })
   it('gibt nichts, wenn es nicht reicht', () => {
     expect(waehleIntern(s, 200_000)).toEqual([])
   })

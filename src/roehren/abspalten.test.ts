@@ -2,7 +2,7 @@
 import {describe, expect, it} from 'vitest'
 
 import type {Bearer} from '../storage'
-import {scheineJeStelle} from './abspalten'
+import {groessterBetrag, scheineJeStelle, waehleSchein} from './abspalten'
 
 const s = (id: string, host: string, sats: number): Bearer => ({
   id,
@@ -37,5 +37,22 @@ describe('scheineJeStelle', () => {
 
   it('niemand deckt den Betrag → leer', () => {
     expect(scheineJeStelle(scheine, 600_000)).toEqual([])
+  })
+})
+
+// Gerhard am 150er, 2026-12-08: 50 von einem Schein über 50,73 → „insufficient value“ (Rest unter 1 Sat)
+describe('Rest beim Abspalten mindestens 1 Sat', () => {
+  const krumm = {...s('k', 'mint.600.wtf', 0), amount: 50_730}
+  it('ein Schein über 50,73 gibt höchstens 49 her', () => {
+    expect(waehleSchein([krumm], 50_000)).toBeNull()
+    expect(waehleSchein([krumm], 49_000)?.id).toBe('k')
+    expect(groessterBetrag([krumm])).toBe(49)
+  })
+  it('ein glatter Schein geht ganz oder mit mindestens 1 Sat Rest', () => {
+    const glatt = s('g', 'mint.600.wtf', 50)
+    expect(groessterBetrag([glatt])).toBe(50)
+    expect(waehleSchein([glatt], 50_000)?.id).toBe('g')
+    expect(waehleSchein([glatt], 49_000)?.id).toBe('g')
+    expect(waehleSchein([{...glatt, amount: 50_500}], 50_000)).toBeNull()
   })
 })

@@ -32,6 +32,7 @@ import {
   zeile,
   type Art
 } from './tombola'
+import {MIN_REST_MSAT} from './abspalten'
 import './roehren.css'
 
 const zahl = (n: number) => n.toLocaleString('de-DE')
@@ -115,7 +116,7 @@ const Tombola: Component = () => {
       summe(s) * 1000 + anzahl(s) * teilGebuehrMsat(serverOf(b.url))
     return (
       verfuegbar()
-        .filter(b => b.amount > noetig(b))
+        .filter(b => b.amount - noetig(b) >= MIN_REST_MSAT)
         .sort((a, b) => a.amount - b.amount)[0] ?? null
     )
   })

@@ -20,6 +20,7 @@ import {
   withNewK1
 } from '../lnurlcash'
 import type {Bearer} from '../storage'
+import {MIN_REST_MSAT} from './abspalten'
 import type {useWallet} from '../WalletContext'
 
 // Auswahl: ein Schein über genau den Betrag (freies Umschreiben), sonst alle, wenn sie genau reichen,
@@ -31,12 +32,14 @@ export const waehleIntern = (verfuegbar: Bearer[], msat: number): Bearer[] => {
   if (summe === msat) return verfuegbar
   const gewaehlt: Bearer[] = []
   let laufend = 0
+  // ein Rest muss selbst ein Schein sein (≥ 1 Sat, abspalten.ts) — sonst noch einen dazunehmen
+  const reicht = () => laufend === msat || laufend - msat >= MIN_REST_MSAT
   for (const b of verfuegbar) {
-    if (laufend >= msat) break
+    if (reicht()) break
     gewaehlt.push(b)
     laufend += b.amount
   }
-  return laufend >= msat ? gewaehlt : []
+  return reicht() ? gewaehlt : []
 }
 
 // nur Scheine bei der Stelle des Empfängers, deren Geheimnis in diesem Browser liegt (der Tresor kann
