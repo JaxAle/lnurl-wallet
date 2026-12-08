@@ -14,10 +14,8 @@ const {
   vergissZurueckholen,
   merkeZurueckholen,
   zurueckholenSeit,
-  darfAufgeben,
   gibZurueckholenAuf,
-  ruhend,
-  EIN_TAG_MS
+  ruhend
 } = await import('./zurueckholen')
 import type {Bearer} from '../storage'
 
@@ -56,17 +54,11 @@ describe('Zurückholen als Auftrag', () => {
 
 // Gerhard, 2026-12-08: minty.exe.xyz verschwand, der Auftrag lief tagelang still weiter
 describe('Auftrag aufgeben', () => {
-  it('merkt sich, seit wann der Auftrag liegt; aufgeben erst nach einem Tag', () => {
+  it('merkt sich, seit wann der Auftrag liegt', () => {
     merkeZurueckholen('m')
-    const seit = zurueckholenSeit('m')!
-    expect(seit).toBeGreaterThan(0)
-    expect(darfAufgeben('m', seit + 1000)).toBe(false)
-    expect(darfAufgeben('m', seit + EIN_TAG_MS)).toBe(true)
+    expect(zurueckholenSeit('m')!).toBeGreaterThan(0)
     vergissZurueckholen('m')
     expect(zurueckholenSeit('m')).toBeUndefined()
-  })
-  it('ein Auftrag ohne Zeit (vor dieser Fassung) darf gleich aufgegeben werden', () => {
-    expect(darfAufgeben('alt')).toBe(true)
   })
   it('„Nicht mehr versuchen“: Auftrag weg, Schein ruht; neu versuchen weckt ihn', () => {
     merkeZurueckholen('r')

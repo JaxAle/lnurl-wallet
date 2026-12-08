@@ -187,12 +187,6 @@ const schreibeSeit = (m: Record<string, number>) => {
 }
 export const zurueckholenSeit = (id: string): number | undefined =>
   seitListe()[id]
-// nach einem Tag ohne Antwort (oder seit unbekannt) darf man aufhören
-export const EIN_TAG_MS = 24 * 60 * 60 * 1000
-export const darfAufgeben = (id: string, jetzt = Date.now()): boolean => {
-  const s = zurueckholenSeit(id)
-  return s === undefined || jetzt - s >= EIN_TAG_MS
-}
 
 // ruhende Scheine: der Auftrag ist aufgegeben, der Schein bleibt unter „Unterwegs“ mit „zurückholen“ für
 // später, aber ohne Balken auf der Startseite und ohne weitere Versuche

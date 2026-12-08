@@ -7,7 +7,6 @@ import {createMemo, createSignal, For, Show} from 'solid-js'
 import {notify, NotifyKind} from '../helpers'
 import {useWallet} from '../WalletContext'
 import {
-  darfAufgeben,
   gibZurueckholenAuf,
   ruhend,
   zurueckholenAuftrag,
@@ -116,24 +115,22 @@ const UnterwegsListe: Component = () => {
                   </button>
                 </Show>
               </div>
-              {/* liegt der Auftrag: sagen, dass die Stelle nicht antwortet und seit wann; nach einem Tag
-            aufhören dürfen — der Schein bleibt, nur der Balken und die Versuche enden (Gerhard, 2026-12-08) */}
+              {/* liegt der Auftrag: sagen, dass die Stelle nicht antwortet und seit wann; jederzeit
+            aufhören dürfen — der Schein bleibt, nur der Balken und die Versuche enden (Gerhard, 2026-12-08). Erst
+            nach einem Tag war zu streng: die Wache stempelte alte Aufträge beim ersten Versuch mit „heute“. */}
               <Show when={zurueckzuholen().includes(bearer.id)}>
                 <p class="rz-unterwegs-stand">
                   {host(bearer.url)} antwortet nicht
                   {zurueckholenSeit(bearer.id) !== undefined
                     ? ` · seit ${tag(zurueckholenSeit(bearer.id)!)}`
                     : ''}
-                  <Show when={darfAufgeben(bearer.id)}>
-                    {' · '}
-                    <button
-                      type="button"
-                      class="rz-leise"
-                      onClick={() => gibZurueckholenAuf(bearer.id)}
-                    >
-                      Nicht mehr versuchen
-                    </button>
-                  </Show>
+                  <button
+                    type="button"
+                    class="rz-leise rz-block"
+                    onClick={() => gibZurueckholenAuf(bearer.id)}
+                  >
+                    Nicht mehr versuchen
+                  </button>
                 </p>
               </Show>
               <Show when={ruhend().includes(bearer.id)}>
