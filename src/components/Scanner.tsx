@@ -193,24 +193,36 @@ const Scanner: Component<ScannerProps> = props => {
     }, 1000)
     try {
       // Fork: ohne Wunsch liefert Safari oft nur 640 × 480 — zu wenig für dichte Codes (Tombola-Lose).
-      // Hohe Auflösung als Wunsch; lehnt ein Gerät das ab, wie bisher
-      try {
-        schritt = 'fragt nach der Kamera (hohe Auflösung)'
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: {ideal: 'environment'},
-            width: {ideal: 1920},
-            height: {ideal: 1080}
-          }
-        })
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'NotAllowedError')
-          throw err
-        schritt = 'fragt nach der Kamera (einfach)'
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: {facingMode: 'environment'}
-        })
+      // Hohe Auflösung als Wunsch. Die Rückkamera aber als Pflicht („exact“): mit „ideal“ wog Chrome am Pixel
+      // die Auflösung schwerer und öffnete die Frontkamera (Gerhard, 2026-12-08). Ohne Rückkamera
+      // (Laptop) weiter mit jeder Kamera.
+      const versuche: MediaTrackConstraints[] = [
+        {
+          facingMode: {exact: 'environment'},
+          width: {ideal: 1920},
+          height: {ideal: 1080}
+        },
+        {facingMode: {exact: 'environment'}},
+        {
+          facingMode: {ideal: 'environment'},
+          width: {ideal: 1920},
+          height: {ideal: 1080}
+        },
+        {facingMode: 'environment'}
+      ]
+      let letzter: unknown
+      for (const [n, video] of versuche.entries()) {
+        try {
+          schritt = `fragt nach der Kamera (Versuch ${n + 1})`
+          stream = await navigator.mediaDevices.getUserMedia({video})
+          break
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'NotAllowedError')
+            throw err
+          letzter = err
+        }
       }
+      if (!stream) throw letzter
     } catch (err) {
       // NotFoundError: hasCameraDevice's own probe (ScanToggle) missed a
       // race - the camera was unplugged/reclaimed between probing and
