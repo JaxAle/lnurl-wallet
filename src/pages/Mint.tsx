@@ -1,4 +1,5 @@
 import type {Component} from 'solid-js'
+import {istAlteRunde, rundenUnter, rundenWort} from '../roehren/runden'
 import {
   Show,
   For,
@@ -1497,6 +1498,15 @@ const Mint: Component<{
                           <br />
                         </Show>
                         added {formatDate(mint.addedAt)}
+                      </p>
+                      {/* Fork (2026-12-08): welche Runde die Stelle spricht (roehren/runden.ts) */}
+                      <p
+                        classList={{
+                          warning: istAlteRunde(serverOf(mint.server))
+                        }}
+                      >
+                        Protokoll: {rundenWort(serverOf(mint.server))} —{' '}
+                        {rundenUnter(serverOf(mint.server))}
                       </p>
                       {/* advance warning of a planned shutdown (see
                     trustedMints.ts's TrustedMint.sunsetDate) - shown for any

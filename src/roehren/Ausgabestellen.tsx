@@ -28,6 +28,7 @@ import Dialog from '../components/Dialog'
 import Rueckfrage from './Rueckfrage'
 import Wiederfinden from './Wiederfinden'
 import {setStandard, standardStelle} from './standard'
+import {istAlteRunde, rundenUnter, rundenWort} from './runden'
 import {bekannteStellen, VORSCHLAG} from './vorschlaege'
 import './roehren.css'
 
@@ -159,7 +160,8 @@ export const AusgabestellenListe: Component<{
                         warn:
                           !!m.pendingMintPubkey ||
                           !!m.sunsetDate ||
-                          erfahrung(host)?.ok === false
+                          erfahrung(host)?.ok === false ||
+                          istAlteRunde(host)
                       }}
                     >
                       {m.pendingMintPubkey
@@ -168,9 +170,14 @@ export const AusgabestellenListe: Component<{
                           ? `Schließt am ${new Date(m.sunsetDate).toLocaleDateString('de-DE')}`
                           : erfahrung(host)?.ok === false
                             ? `${host} · ${erfahrungText(host)}`
-                            : aufladeGebuehr(host)
-                              ? `${host} · Aufladen ${aufladeGebuehr(host)}`
-                              : host}
+                            : [
+                                host,
+                                istAlteRunde(host) && 'alte Runde',
+                                aufladeGebuehr(host) &&
+                                  `Aufladen ${aufladeGebuehr(host)}`
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
                     </span>
                   </span>
                   <Show
@@ -767,6 +774,12 @@ export const StelleSeite: Component<{motor: StelleMotor}> = props => {
                     ? `Teilen: ${teilGebuehr(params.host)}`
                     : 'Teilen: kündigt die Stelle nicht an — zeigt sich beim ersten Teilen'
                 }
+                still
+              />
+              <Zeile
+                label="Protokoll"
+                wert={rundenWort(params.host)}
+                unter={rundenUnter(params.host)}
                 still
               />
               <Zeile label="Eingetragen seit" wert={datum(s().addedAt)} still />
