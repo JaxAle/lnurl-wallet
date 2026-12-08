@@ -3,10 +3,15 @@
 // den nächsten Schlüssel des Empfängers umgeschrieben — keine Rechnung, kein Lightning, keine Gebühr.
 // Ablauf und Abgleich bei unklarer Antwort wie im alten Dialog (components/MeltDialog.tsx,
 // payWithInternalTransfer), nur ohne dessen Bildschirmzustand.
-import type {InternalTransferHint} from '../lib/internalTransfer'
+import type {
+  InternalTransferHint,
+  InternalTransferPayee
+} from '../lib/internalTransfer'
 import type {InternalTransferResult} from '../lnurlcash'
 import {
+  AmbiguousMintError,
   AmbiguousMutationError,
+  payAddressInternally,
   payInternalTransfer,
   probeBurnedNote,
   requireNoteK1,
@@ -122,4 +127,92 @@ export const uebertrageIntern = async (
       `Übertragen, aber der Wechselgeld-Schein ist nicht fertig bestätigt (${(err as Error).message}) – er steht ungeprüft da; erneuern repariert ihn.`
     )
   }
+}
+
+// Neue Runde (8.12.): an eine registrierte Lightning-Adresse derselben Stelle (lib/internalTransfer.ts,
+// payAddressInternally). Gibt zurück, was der Empfänger bekam (bei Zusammenlegen mit Tauschgebühr kann das
+// weniger sein als verlangt). Bei unklarer Antwort: liegen die eingesetzten Scheine noch („live“), ist nichts
+// geschehen; sonst kommen alle neuen Scheine ungeprüft in die Wallet — der geschickte zeigt sich bei der
+// Prüfwache als ausgegeben, das Wechselgeld als unseres.
+export const uebertrageAnAdresse = async (
+  gewaehlt: Bearer[],
+  msat: number,
+  payee: InternalTransferPayee,
+  ctx: Ctx
+): Promise<number> => {
+  const summe = gewaehlt.reduce((s, b) => s + b.amount, 0)
+  if (!gewaehlt.length || summe < msat)
+    throw new Error('Nicht genug Scheine bei dieser Ausgabestelle.')
+  const basis = gewaehlt[0]!
+  const k1s = gewaehlt.map(b => requireNoteK1(b.url))
+  let r
+  try {
+    r = await payAddressInternally(
+      payee,
+      basis.url,
+      basis.callback,
+      k1s,
+      msat,
+      summe
+    )
+  } catch (err) {
+    if (
+      !(err instanceof AmbiguousMutationError) &&
+      !(err instanceof AmbiguousMintError)
+    )
+      throw err
+    const lage = await probeBurnedNote(basis.url)
+    if (lage === 'live')
+      throw new Error(
+        `Nicht übertragen – ${(err as Error).message} Die Scheine sind unverändert.`
+      )
+    const neue =
+      err instanceof AmbiguousMutationError ? err.newSecrets : ([] as string[])
+    const betraege = [msat, summe - msat]
+    for (let n = 0; n < neue.length; n++)
+      if (betraege[n]! > 0)
+        await ctx.addBearer({
+          url: withNewK1(basis.url, neue[n]!, betraege[n]!),
+          callback: basis.callback,
+          amount: betraege[n]!,
+          verified: false,
+          mintPubkey: basis.mintPubkey
+        })
+    if (lage === 'gone') for (const b of gewaehlt) ctx.removeBearer(b.id)
+    throw new Error(
+      'Die interne Übertragung ist nicht bestätigt' +
+        (neue.length > 0
+          ? ' – die neuen Scheine liegen ungeprüft in der Wallet, die Prüfwache klärt, was davon schon beim Empfänger ist.'
+          : lage === 'gone'
+            ? ' – der Schein ist bei der Stelle verbraucht und vermutlich beim Empfänger angekommen.'
+            : ' – die eingesetzten Scheine stehen noch da. Vor einem neuen Versuch erneuern.')
+    )
+  }
+  if (!r.change) {
+    for (const b of gewaehlt) ctx.removeBearer(b.id)
+    return r.paidMsat
+  }
+  const rest = summe - msat
+  const wechsel = await ctx.addBearer({
+    url: withNewK1(basis.url, r.change, rest, r.changeSignature),
+    callback: basis.callback,
+    amount: rest,
+    verified: false,
+    mintPubkey: basis.mintPubkey
+  })
+  for (const b of gewaehlt) ctx.removeBearer(b.id)
+  try {
+    const s = await settleNote(basis.url, r.change, rest, r.changeSignature)
+    await ctx.updateBearer(wechsel.id, {
+      url: withNewK1(basis.url, s.k1, s.amountMsat, s.signature),
+      callback: s.callback,
+      amount: s.amountMsat,
+      verified: true
+    })
+  } catch (err) {
+    ctx.notify(
+      `Übertragen, aber der Wechselgeld-Schein ist nicht fertig bestätigt (${(err as Error).message}) – er steht ungeprüft da; erneuern repariert ihn.`
+    )
+  }
+  return r.paidMsat
 }

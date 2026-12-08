@@ -46,6 +46,12 @@ import {
   withoutK1
 } from './urls'
 import {applyMintFee, grossUpForMintFee, parseMintFee} from './fees'
+import {
+  canPayInternally,
+  isRegisteredAddress,
+  payAddressInternally,
+  sendNoteInternally
+} from './internalTransfer'
 
 const MOCK_NEU = fileURLToPath(
   new URL(
@@ -493,6 +499,105 @@ describe.skipIf(!da_neu)(
             true
           )
         ).rejects.toThrow(/less than its advertised fees/)
+      } finally {
+        await mint.close()
+      }
+    })
+  }
+)
+
+// Interne Überweisung der neuen Runde (LUD-26, Original v0.22): ein ganzer Schein per POST an den Callback
+// der registrierten Adresse; Teilbetrag und mehrere Scheine erst teilen bzw. zusammenlegen.
+describe.skipIf(!da_neu)(
+  'Interne Überweisung an eine Adresse (neue Runde)',
+  () => {
+    const gutgeschrieben = (mint: Mint, msat: number): number =>
+      [...((mint.state as any).notes as Map<string, any>).values()].filter(
+        n => n.state === 'outstanding' && n.amountMsat === msat
+      ).length
+
+    it('ganzer Schein, Teilbetrag, zwei Scheine; mint@ ist keine Adresse', async () => {
+      vergissRunden()
+      const {createMockMint} = await import(/* @vite-ignore */ MOCK_NEU)
+      const mint: Mint = await createMockMint({registeredAddress: true})
+      try {
+        const adresse = await fetchPayRequest(
+          `${mint.url}/.well-known/lnurlp/alice`
+        )
+        const mintAt = await fetchPayRequest(
+          `${mint.url}/.well-known/lnurlp/mint`
+        )
+        const schein = (msat: number) => {
+          const k1 = bytesToHex(randomBytes(32))
+          mint.state.creditNote(k1, msat)
+          return {k1, url: `${mint.url}/w?k1=${k1}&amount=${msat}`}
+        }
+        const a = schein(21_000)
+        const info = await fetchNoteInfo(a.url)
+        expect(isRegisteredAddress(adresse)).toBe(true)
+        expect(canPayInternally(adresse, a.url)).toBe(true)
+        expect(canPayInternally(mintAt, a.url)).toBe(false)
+        expect(canPayInternally(adresse, 'https://fremde.stelle/w?k1=00')).toBe(
+          false
+        )
+
+        // ganzer Schein
+        const vorher = gutgeschrieben(mint, 21_000)
+        const r1 = await payAddressInternally(
+          adresse,
+          a.url,
+          info.callback,
+          [a.k1],
+          21_000,
+          21_000
+        )
+        expect(r1).toEqual({paidMsat: 21_000})
+        await expect(fetchNoteInfo(a.url)).rejects.toThrow()
+        expect(gutgeschrieben(mint, 21_000)).toBe(vorher)
+
+        // Teilbetrag: 8000 an alice, 13000 Wechselgeld
+        const b = schein(21_000)
+        const r2 = await payAddressInternally(
+          adresse,
+          b.url,
+          info.callback,
+          [b.k1],
+          8_000,
+          21_000
+        )
+        expect(r2.paidMsat).toBe(8_000)
+        expect(
+          (await fetchNoteInfo(`${mint.url}/w?k1=${r2.change}`)).maxWithdrawable
+        ).toBe(13_000)
+        expect(gutgeschrieben(mint, 8_000)).toBe(1)
+
+        // zwei Scheine ganz
+        const c = schein(5_000)
+        const d = schein(6_000)
+        const r3 = await payAddressInternally(
+          adresse,
+          c.url,
+          info.callback,
+          [c.k1, d.k1],
+          11_000,
+          11_000
+        )
+        expect(r3.paidMsat).toBe(11_000)
+        expect(r3.change).toBeUndefined()
+        expect(gutgeschrieben(mint, 11_000)).toBe(1)
+
+        // derselbe Schein noch einmal: eine Wiederholung, OK ohne zweite Gutschrift
+        await sendNoteInternally(adresse, a.url, a.k1, 21_000)
+        expect(gutgeschrieben(mint, 21_000)).toBe(vorher)
+        // ein unbekannter Schein wird abgelehnt
+        await expect(
+          sendNoteInternally(
+            adresse,
+            a.url,
+            bytesToHex(randomBytes(32)),
+            21_000
+          )
+        ).rejects.toThrow()
       } finally {
         await mint.close()
       }

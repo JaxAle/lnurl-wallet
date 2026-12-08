@@ -17,13 +17,17 @@ import {
   AmbiguousMintError,
   AmbiguousMutationError,
   NoteSpentError,
-  ServiceError
+  ServiceError,
+  classifyNoteError
 } from './errors'
+import {lnurlFetch} from './net'
+import {canUseMintComment} from './fees'
 import {
   deriveNotePubkey,
   decodeCx1,
   encodeCp1,
   isCk1,
+  isPubkeyCommitment,
   NOTE_PURPOSE_LIGHTNING_ADDRESS,
   type Cx1
 } from './recoverableNotes'
@@ -31,7 +35,9 @@ import {
   mergeNotesWithHash,
   splitNoteWithHash,
   generateOutputSecret,
-  disclosedValue
+  disclosedValue,
+  fetchNoteInfoByHash,
+  fetchNoteInfoByPubkey
 } from './request'
 
 export type InternalTransferHint = {cx1: Cx1; startIndex: number}
@@ -177,4 +183,163 @@ export const payInternalTransfer = async (
   throw new Error(
     `${domain} kept reporting every index tried as already in use - could not complete the internal transfer.`
   )
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Fork (2026-12-08): neue Runde (Original v0.22, luds f3440f5/67fbf61, Conformance 0.19). Der cx1-Hinweis
+// oben ist dort abgeschafft; eine registrierte Lightning-Adresse (LUD-26) erkennt man am payRequest selbst:
+// er trägt das lnurlcash-Objekt der Stelle (withdrawLink), aber kein commentAllowed (das hat nur mint@).
+// Überwiesen wird EIN ganzer Schein: form-POST `amount` (sein voller Wert) und `k1` an den Callback der
+// Adresse; die Stelle verbrennt ihn und schreibt den Wert gebührenfrei dem nächsten freien Schlüssel des
+// Empfängers gut, den der Zahlende nie erfährt. Für einen Teilbetrag oder mehrere Scheine teilt bzw. legt die
+// Wallet zuerst einen eigenen frischen Schein über genau den Betrag ab und schickt dann diesen.
+// Vorbild: Original src/lib/internalTransfer.ts (sendNoteInternally, payInternalTransfer, sendKept).
+
+export type InternalTransferPayee = {
+  callback: string
+  withdrawLink?: string
+  commentAllowed?: number
+  minSendable: number
+  maxSendable: number
+}
+
+const hostOf = (url: string): string =>
+  serverOf(url.replace(/^lnurlw:/i, 'https:')).toLowerCase()
+
+export const isRegisteredAddress = (payee: {
+  withdrawLink?: string
+  commentAllowed?: number
+}): boolean =>
+  !!payee.withdrawLink &&
+  !canUseMintComment({commentAllowed: payee.commentAllowed})
+
+// ob `payee` eine registrierte Adresse bei derselben Stelle ist wie der Schein unter `noteUrl` — sonst ginge
+// ein Inhaber-Geheimnis an eine Stelle, die den Schein gar nicht hält
+export const canPayInternally = (
+  payee: Pick<InternalTransferPayee, 'withdrawLink' | 'commentAllowed'>,
+  noteUrl: string
+): boolean =>
+  isRegisteredAddress(payee) && hostOf(payee.withdrawLink!) === hostOf(noteUrl)
+
+const assertSendable = (payee: InternalTransferPayee, amountMsat: number) => {
+  if (amountMsat < payee.minSendable || amountMsat > payee.maxSendable)
+    throw new Error(
+      `${amountMsat} msat is outside what that address accepts (${payee.minSendable}-${payee.maxSendable} msat).`
+    )
+}
+
+const assertSameMint = (payee: InternalTransferPayee, noteUrl: string) => {
+  if (!canPayInternally(payee, noteUrl))
+    throw new Error(
+      "That Lightning Address is not at the note's mint - pay it over Lightning instead."
+    )
+}
+
+// schickt einen ganzen Schein im Wert von genau `amountMsat`. Eine Ablehnung ist die Antwort der Stelle
+// (classifyNoteError: „already in use“ = schon ausgegeben); eine verlorene Antwort ist unklar.
+export const sendNoteInternally = async (
+  payee: InternalTransferPayee,
+  noteUrl: string,
+  k1: string,
+  amountMsat: number
+): Promise<void> => {
+  assertSameMint(payee, noteUrl)
+  assertSendable(payee, amountMsat)
+  let body: any
+  try {
+    body = await lnurlFetch(new URL(payee.callback), 'POST', [
+      ['amount', String(amountMsat)],
+      ['k1', k1]
+    ])
+  } catch (err) {
+    throw classifyNoteError(err as Error)
+  }
+  if (body?.status !== 'OK')
+    throw new AmbiguousMintError(
+      'The service did not confirm the transfer - the note may already be spent.'
+    )
+}
+
+export type AddressTransferResult = {
+  // was der Empfänger bekam: der Wert des geschickten Scheins
+  paidMsat: number
+  // Wechselgeld einer Teilung, ein neuer eigener Schein
+  change?: string
+  changeSignature?: string
+}
+
+// zahlt `amountMsat` aus `k1s` (zusammen `totalInputMsat`) an eine registrierte Adresse derselben Stelle.
+// `withdrawLink` und `callback` sind die der eigenen Scheine. Jeder Fehler nach einer gelandeten Teilung oder
+// Zusammenlegung trägt die neuen Geheimnisse hinaus (AmbiguousMutationError) — sie gehören dieser Wallet,
+// bis eine Nachfrage etwas anderes sagt.
+export const payAddressInternally = async (
+  payee: InternalTransferPayee,
+  withdrawLink: string,
+  callback: string,
+  k1s: string[],
+  amountMsat: number,
+  totalInputMsat: number
+): Promise<AddressTransferResult> => {
+  if (amountMsat > totalInputMsat)
+    throw new Error('Cannot pay more than the selected notes are worth.')
+  assertSameMint(payee, callback)
+  assertSendable(payee, amountMsat)
+  if (k1s.length === 1 && amountMsat === totalInputMsat) {
+    await sendNoteInternally(payee, callback, k1s[0]!, amountMsat)
+    return {paidMsat: amountMsat}
+  }
+  const domain = serverOf(callback)
+  const preferPubkey = k1s.every(isCk1)
+  const output = generateOutputSecret(domain, preferPubkey, 'output')
+  if (amountMsat === totalInputMsat) {
+    try {
+      await mergeNotesWithHash(callback, k1s, disclosedValue(output))
+    } catch (err) {
+      if (err instanceof AmbiguousMintError)
+        throw new AmbiguousMutationError((err as Error).message, [output])
+      throw err
+    }
+    return sendKept(payee, withdrawLink, callback, output, [output], {})
+  }
+  const change = generateOutputSecret(domain, preferPubkey, 'change')
+  let changeSignature: string | undefined
+  try {
+    const r = await splitNoteWithHash(
+      callback,
+      k1s,
+      amountMsat,
+      disclosedValue(output),
+      disclosedValue(change)
+    )
+    changeSignature = r.changeSignature
+  } catch (err) {
+    if (err instanceof AmbiguousMintError)
+      throw new AmbiguousMutationError((err as Error).message, [output, change])
+    throw err
+  }
+  return sendKept(payee, withdrawLink, callback, output, [output, change], {
+    change,
+    ...(changeSignature === undefined ? {} : {changeSignature})
+  })
+}
+
+const sendKept = async (
+  payee: InternalTransferPayee,
+  withdrawLink: string,
+  callback: string,
+  output: string,
+  secrets: string[],
+  extra: Omit<AddressTransferResult, 'paidMsat'>
+): Promise<AddressTransferResult> => {
+  try {
+    const ref = disclosedValue(output)
+    const info = isPubkeyCommitment(ref)
+      ? await fetchNoteInfoByPubkey(withdrawLink, ref)
+      : await fetchNoteInfoByHash(withdrawLink, ref)
+    if (!(info.maxWithdrawable > 0)) throw new Error('The new note is empty.')
+    await sendNoteInternally(payee, callback, output, info.maxWithdrawable)
+    return {paidMsat: info.maxWithdrawable, ...extra}
+  } catch (err) {
+    throw new AmbiguousMutationError((err as Error).message, secrets)
+  }
 }

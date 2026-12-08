@@ -66,7 +66,14 @@ import {
   setZuBezahlen,
   zuBezahlen
 } from './rechnung'
-import {scheineBei, uebertrageIntern, waehleIntern} from './intern'
+import {
+  scheineBei,
+  uebertrageAnAdresse,
+  uebertrageIntern,
+  waehleIntern
+} from './intern'
+import {isRegisteredAddress} from '../lib/internalTransfer'
+import {rundeVon} from '../lib/runde'
 import Zaehlwerk from './Zaehlwerk'
 import './roehren.css'
 
@@ -332,10 +339,29 @@ const Bezahlen: Component = () => {
 
   // Interne Überweisung (intern.ts): die Adresse nennt eine Ableitung und hier liegen genug Scheine bei
   // derselben Stelle — dann ist das der vorgeschlagene Weg (ohne Gebühr); Antippen wechselt zu Lightning
+  // neue Runde (8.12.): kein Ableitungs-Hinweis mehr — eine registrierte Adresse (withdrawLink der Stelle,
+  // kein commentAllowed) nimmt einen ganzen Schein per POST; die Scheine müssen bei ihrer Stelle liegen
+  const anAdresse = createMemo(() => {
+    const i = info()
+    return (
+      !!i &&
+      !i.internalTransfer &&
+      rundeVon(i.callback) === 'neu' &&
+      isRegisteredAddress(i)
+    )
+  })
+  const internScheine = () => {
+    const i = info()
+    if (!i) return []
+    return scheineBei(
+      verfuegbar(),
+      anAdresse() ? i.withdrawLink!.replace(/^lnurlw:/i, 'https:') : i.callback
+    )
+  }
   const internGeht = createMemo(() => {
     const i = info()
-    if (!i?.internalTransfer || !msat()) return false
-    return waehleIntern(scheineBei(verfuegbar(), i.callback), msat()).length > 0
+    if (!(i?.internalTransfer || anAdresse()) || !msat()) return false
+    return waehleIntern(internScheine(), msat()).length > 0
   })
   const [lieberLightning, setLieberLightning] = createSignal(false)
   const intern = () => internGeht() && !lieberLightning()
@@ -418,20 +444,24 @@ const Bezahlen: Component = () => {
 
   const internBezahlen = async () => {
     const i = info()
-    if (!i?.internalTransfer) return
-    const gewaehlt = waehleIntern(scheineBei(verfuegbar(), i.callback), msat())
+    if (!i?.internalTransfer && !anAdresse()) return
+    const gewaehlt = waehleIntern(internScheine(), msat())
     setArbeitet(true)
     try {
-      await uebertrageIntern(gewaehlt, msat(), i.internalTransfer, {
+      const ctx = {
         addBearer,
         updateBearer,
         removeBearer,
-        notify: satz => notify(satz, NotifyKind.ERROR)
-      })
+        notify: (satz: string) => notify(satz, NotifyKind.ERROR)
+      }
+      let gezahlt = msat()
+      if (i!.internalTransfer)
+        await uebertrageIntern(gewaehlt, msat(), i!.internalTransfer, ctx)
+      else gezahlt = await uebertrageAnAdresse(gewaehlt, msat(), i!, ctx)
       const fuer = zweck() ? ` (${zweck()})` : ''
       logActivity(
         'melt',
-        `${zahl(sats())} Sats an ${adresse()} intern übertragen (bei ${serverOf(i.callback)})${fuer}.`
+        `${zahl(gezahlt / 1000)} Sats an ${adresse()} intern übertragen (bei ${serverOf(i!.callback)})${fuer}.`
       )
       setSchritt('fertig')
     } catch (err) {
