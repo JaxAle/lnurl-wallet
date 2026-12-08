@@ -21,7 +21,8 @@ import {
   saeubere,
   setBezahlenScannen,
   setEinfuegenGesperrt,
-  setEingefuegt
+  setEingefuegt,
+  setVorBetrag
 } from './rechnung'
 import type {Bearer} from '../storage'
 import {useWallet} from '../WalletContext'
@@ -378,6 +379,16 @@ const Senden: Component = () => {
                         titel="Als Link schicken"
                         unter="Per Signal, Telegram oder E-Mail"
                         onClick={() => void linkSchicken(s())}
+                      />
+                      {/* der Betrag steht, gefragt wird nur noch wohin; der Schein bleibt bis zum Bezahlen bei dir */}
+                      <Werkzeug
+                        pfad={PFADE.adresse}
+                        titel="An eine Lightning-Adresse"
+                        unter="name@stelle — bei derselben Stelle intern, ohne Gebühr"
+                        onClick={() => {
+                          setVorBetrag(Math.floor(s().amount / 1000))
+                          navigate('/bezahlen')
+                        }}
                       />
                       <p class="rz-hinweis">{WARNUNG}</p>
                       <button

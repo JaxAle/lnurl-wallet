@@ -173,7 +173,9 @@ export const PFADE = {
   etikett: 'M3 12V4h8l10 10-8 8L3 12zM7.5 7.5h.01',
   erneuern: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
   chev: 'M9 5l7 7-7 7',
-  empfangen: 'M12 4v12M6 10l6 6 6-6M5 20h14'
+  empfangen: 'M12 4v12M6 10l6 6 6-6M5 20h14',
+  adresse:
+    'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8'
 }
 
 // ein Werkzeug im Blatt — alle gleich gebaut, auch die unter „Weitere Werkzeuge“ (Gerhard am Pixel)

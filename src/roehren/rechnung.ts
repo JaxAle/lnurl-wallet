@@ -141,6 +141,10 @@ export {zuBezahlen, setZuBezahlen}
 // stand sonst ungefragt zum Bezahlen da, und eine Adresse ließ sich nicht eintippen)
 const [eingefuegt, setEingefuegt] = createSignal<string | null>(null)
 export {eingefuegt, setEingefuegt}
+// Senden mit Betrag → „An eine Lightning-Adresse“: der Betrag steht schon fest, gefragt wird nur noch wohin
+// (Gerhard, 2026-12-08)
+const [vorBetrag, setVorBetrag] = createSignal<number | null>(null)
+export {vorBetrag, setVorBetrag}
 // „Scannen“ aus Senden: die Bezahlen-Seite öffnet gleich die Kamera
 const [bezahlenScannen, setBezahlenScannen] = createSignal(false)
 export {bezahlenScannen, setBezahlenScannen}

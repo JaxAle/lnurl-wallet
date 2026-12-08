@@ -65,6 +65,8 @@ import {
   saeubere,
   setEinfuegenGesperrt,
   setEingefuegt,
+  setVorBetrag,
+  vorBetrag,
   setBezahlenScannen,
   setZuBezahlen,
   zuBezahlen
@@ -107,6 +109,8 @@ const Bezahlen: Component = () => {
   const [info, setInfo] = createSignal<PayRequestInfo | null>(null)
   const [rechnung, setRechnung] = createSignal<string | null>(null)
   const [bezahlt, setBezahlt] = createSignal<Bearer | null>(null)
+  // aus Senden mit Betrag (rechnung.ts, vorBetrag): nach der Adresse gleich die Rechnung über diesen Betrag
+  const [vor, setVor] = createSignal<number | null>(null)
   let uhr: ReturnType<typeof setInterval> | undefined
   onCleanup(() => uhr && clearInterval(uhr))
 
@@ -210,6 +214,12 @@ const Bezahlen: Component = () => {
       if (canScan()) setScannen(true)
       else setScanFehler('Dieser Browser gibt die Kamera nicht frei.')
     }
+    const v = vorBetrag()
+    if (v) {
+      setVorBetrag(null)
+      setVor(v)
+      feld?.focus()
+    }
     const e = eingefuegt()
     if (e) {
       setEingefuegt(null)
@@ -263,6 +273,15 @@ const Bezahlen: Component = () => {
         return
       }
       setFest(false)
+      const v = vor()
+      if (v) {
+        ein.setzeSats(v)
+        const g = grenzen()
+        if (v >= g.min && v <= g.max) {
+          await holeRechnung(i, v * 1000)
+          return
+        }
+      }
       setSchritt('betrag')
     } finally {
       setArbeitet(false)
@@ -521,6 +540,11 @@ const Bezahlen: Component = () => {
 
           <Match when={schritt() === 'eingabe'}>
             {kopf(() => navigate(-1))}
+            <Show when={vor()}>
+              <p class="rz-hinweis">
+                {zahl(vor()!)} Sats — an welche Lightning-Adresse?
+              </p>
+            </Show>
             <label class="rz-feldname" for="bz-feld">
               Rechnung, Lightning-Adresse oder LNURL
             </label>
