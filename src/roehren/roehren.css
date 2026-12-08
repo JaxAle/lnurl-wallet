@@ -3230,3 +3230,36 @@ html[data-haut='fallblatt']
 .rz-qr.rz-qr-adresse {
   max-width: 230px;
 }
+
+/* Bezahlen: „Zuletzt bezahlt“ unter dem Feld (2026-12-08) */
+.rz-letzte {
+  margin: 16px 0 4px;
+}
+.rz-letzte-zeile {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--rz-linie);
+}
+.rz-letzte-adresse {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: var(--rz-schrift);
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rz-letzte-weg {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: var(--rz-leise);
+  font-size: 16px;
+  cursor: pointer;
+}

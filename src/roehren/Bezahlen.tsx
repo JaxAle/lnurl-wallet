@@ -15,8 +15,10 @@
 // selbst (intern.ts, 2026-11-01); der alte Dialog bleibt nur für den Tresor, sichtbar mit dessen Schalter.
 import type {Component} from 'solid-js'
 import {
+  createEffect,
   createMemo,
   createSignal,
+  For,
   Match,
   onCleanup,
   onMount,
@@ -80,6 +82,7 @@ import {
 import {isRegisteredAddress} from '../lib/internalTransfer'
 import {rundeVon} from '../lib/runde'
 import Zaehlwerk from './Zaehlwerk'
+import {letzteAdressen, merkeAdresse, vergissAdresse} from './letzteAdressen'
 import './roehren.css'
 
 type Schritt = 'eingabe' | 'betrag' | 'bestaetigen' | 'unterwegs' | 'fertig'
@@ -164,6 +167,12 @@ const Bezahlen: Component = () => {
     }
   }
   const erkannt = createMemo(() => erkenne(text()))
+
+  // bezahlt an eine Lightning-Adresse → oben in „Zuletzt bezahlt“ (letzteAdressen.ts)
+  createEffect(() => {
+    const a = adresse()
+    if (schritt() === 'fertig' && a && isLightningAddress(a)) merkeAdresse(a)
+  })
 
   // Kamera: nur ein gültiges Ziel geht durch; alles andere bleibt im Bild stehen, mit einer Zeile darunter
   const nimmt = (w: string) => {
@@ -588,6 +597,39 @@ const Bezahlen: Component = () => {
               <p class="rz-erkannt" classList={{fremd: !erkannt()!.geht}}>
                 {erkannt()!.satz}
               </p>
+            </Show>
+            {/* Antippen setzt die Adresse ein und geht gleich weiter; ✕ vergisst sie (Gerhard, 2026-12-08) */}
+            <Show
+              when={!text().trim() && !scannen() && letzteAdressen().length}
+            >
+              <div class="rz-letzte">
+                <span class="rz-eyebrow">Zuletzt bezahlt</span>
+                <For each={letzteAdressen()}>
+                  {a => (
+                    <div class="rz-letzte-zeile">
+                      <button
+                        type="button"
+                        class="rz-letzte-adresse"
+                        disabled={arbeitet()}
+                        onClick={() => {
+                          setText(a)
+                          void weiter()
+                        }}
+                      >
+                        {a}
+                      </button>
+                      <button
+                        type="button"
+                        class="rz-letzte-weg"
+                        aria-label={`${a} vergessen`}
+                        onClick={() => vergissAdresse(a)}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
+                </For>
+              </div>
             </Show>
             <Show when={scannen()}>
               <div class="rz-scanner">
