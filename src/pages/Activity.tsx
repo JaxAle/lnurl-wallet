@@ -2,11 +2,7 @@ import type {Component} from 'solid-js'
 import UnterwegsListe from '../roehren/UnterwegsListe'
 import VerlaufListe from '../roehren/VerlaufListe'
 import {Show, createSignal} from 'solid-js'
-import {
-  IoRefreshSharp,
-  IoCheckmarkCircleSharp,
-  IoCopySharp
-} from 'solid-icons/io'
+import {IoCheckmarkCircleSharp} from 'solid-icons/io'
 
 import {useWallet} from '../WalletContext'
 import {
@@ -77,71 +73,73 @@ const Activity: Component = () => {
           />
         </Show>
       </div>
+      {/* Fork (8.12.): Zahlung prüfen als Blatt wie die übrigen, deutsch — vorher Original-Dialog
+          (Gerhard: „kommt noch das original design“) */}
       <Show when={verifyDialogUrl()}>
         <Dialog onClose={closeVerify}>
-          <h4>Zahlung prüfen</h4>
-          <Show when={verifying()}>
-            <p>
-              <IoRefreshSharp class="spin" />
-              &nbsp;Wird geprüft …
-            </p>
-          </Show>
-          <Show when={verifyError()}>
-            {err => <p class="warning">{err()}</p>}
-          </Show>
-          <Show when={verifyResult()}>
-            {result => (
-              <>
-                <p>
-                  {result().settled
-                    ? 'Settled - the service reports this payment went through.'
-                    : 'Not settled yet.'}
-                </p>
-                <label>Rechnung</label>
-                <p class="mint-pubkey">{result().pr}</p>
-                <div class="btns">
+          <div class="rz-blatt rz-rueckfrage-blatt rz-pruef-blatt">
+            <h3>Zahlung prüfen</h3>
+            <Show when={verifying()}>
+              <p class="rz-status">
+                <span class="rz-lampe-klein" /> Wird geprüft …
+              </p>
+            </Show>
+            <Show when={verifyError()}>
+              {err => <p class="rz-pruef-warnung">{err()}</p>}
+            </Show>
+            <Show when={verifyResult()}>
+              {result => (
+                <>
+                  <p class="rz-pruef-ergebnis">
+                    {result().settled
+                      ? 'Bezahlt — die Ausgabestelle meldet die Zahlung als durchgegangen.'
+                      : 'Noch nicht bezahlt.'}
+                  </p>
+                  <Show when={result().settled}>
+                    <Show
+                      when={result().preimage}
+                      fallback={
+                        <p class="rz-pruef-warnung">
+                          Die Ausgabestelle hat kein Preimage genannt – das ist
+                          nur ihre eigene Angabe, nicht unabhängig prüfbar.
+                        </p>
+                      }
+                    >
+                      {preimage => (
+                        <Show
+                          when={verifyMeltPreimage(result().pr, preimage())}
+                          fallback={
+                            <p class="rz-pruef-warnung">
+                              Das genannte Preimage passt NICHT zum
+                              Zahlungs-Hash dieser Rechnung – das ist kein
+                              gültiger Zahlungsbeleg.
+                            </p>
+                          }
+                        >
+                          <p class="rz-pruef-gut">
+                            <IoCheckmarkCircleSharp />
+                            &nbsp;Preimage geprüft – es passt genau zum
+                            Zahlungs-Hash dieser Rechnung.
+                          </p>
+                        </Show>
+                      )}
+                    </Show>
+                  </Show>
+                  <div class="rz-feldname">Rechnung</div>
+                  <p class="rz-schluessel-text rz-pruef-rechnung">
+                    {result().pr}
+                  </p>
                   <button
                     type="button"
+                    class="rz-knopf an rz-weiter"
                     onClick={() => copyToClipboard(result().pr)}
                   >
-                    <IoCopySharp />
-                    &nbsp;Rechnung kopieren
+                    <span class="lbl">Rechnung kopieren</span>
                   </button>
-                </div>
-                <Show when={result().settled}>
-                  <Show
-                    when={result().preimage}
-                    fallback={
-                      <p class="warning">
-                        Bezahlt, aber die Ausgabestelle hat kein Preimage
-                        genannt – das ist nur ihre eigene Angabe, nicht
-                        unabhängig prüfbar.
-                      </p>
-                    }
-                  >
-                    {preimage => (
-                      <Show
-                        when={verifyMeltPreimage(result().pr, preimage())}
-                        fallback={
-                          <p class="warning">
-                            Das genannte Preimage passt NICHT zum Zahlungs-Hash
-                            dieser Rechnung – das ist kein gültiger
-                            Zahlungsbeleg.
-                          </p>
-                        }
-                      >
-                        <p>
-                          <IoCheckmarkCircleSharp />
-                          &nbsp;Preimage geprüft – es passt genau zum
-                          Zahlungs-Hash dieser Rechnung.
-                        </p>
-                      </Show>
-                    )}
-                  </Show>
-                </Show>
-              </>
-            )}
-          </Show>
+                </>
+              )}
+            </Show>
+          </div>
         </Dialog>
       </Show>
     </RequireWallet>

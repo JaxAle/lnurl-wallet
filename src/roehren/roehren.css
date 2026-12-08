@@ -3159,3 +3159,27 @@ html[data-haut='fallblatt']
 .rz-alsapp-text .rz-knopf {
   margin: 8px 0;
 }
+
+/* Zahlung prüfen (Activity.tsx) als Blatt, 8.12. */
+.rz-pruef-ergebnis {
+  margin: 0 0 10px;
+  color: var(--rz-schrift);
+}
+.rz-pruef-gut {
+  margin: 0 0 14px;
+  color: var(--rz-gold-2);
+}
+.rz-pruef-warnung {
+  margin: 0 0 14px;
+  color: #ff8a6a;
+}
+.rz-pruef-blatt .rz-feldname {
+  margin-top: 6px;
+}
+.rz-pruef-rechnung {
+  margin: 4px 0 16px;
+  font-size: 13px;
+  line-height: 1.35;
+  max-height: 9em;
+  overflow-y: auto;
+}
