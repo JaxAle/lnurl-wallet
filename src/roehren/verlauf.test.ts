@@ -22,6 +22,15 @@ describe('Verlauf lesen', () => {
       )
     ).toBe(1250)
     expect(
+      betragAus(
+        '50,73 Sats aufgeladen bei mint.600.wtf (pub/sig). (3,27 Sat Gebühr.)'
+      )
+    ).toBe(50.73)
+    expect(betragAus('2,5 Sats gesendet.')).toBe(2.5)
+    expect(betragAus('1.250,73 Sats gesendet.')).toBe(1250.73)
+    expect(betragAus('Received 50.73 sats at x.at.')).toBe(50.73)
+    expect(betragAus('Received 1,250 sats at x.at.')).toBe(1250)
+    expect(
       betragAus('Locked a 5000 msat note at x.at to a pubkey via an addon.')
     ).toBeNull()
     expect(

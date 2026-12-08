@@ -54,12 +54,17 @@ export const titel = (e: ActivityEvent): string => {
   }
 }
 
-// erster Betrag vor „Sats“/„sats“/„sat“ (nicht „msat“); Tausenderpunkte und Leerräume fallen weg
+// erster Betrag vor „Sats“/„sats“/„sat“ (nicht „msat“). Ein Trenner mit 1–2 Ziffern dahinter am Ende ist das
+// Dezimalzeichen („50,73 Sats“, englisch „50.73 sats“), übrige Punkte, Kommas, Leerräume sind Tausendertrenner
+// („1.250“, „1,250“). Früher fielen alle weg — aus 50,73 wurde 5.073 (8.12.).
 const BETRAG = /(\d[\d.,   ]*)\s*sats?\b/i
 export const betragAus = (m: string): number | null => {
   const t = m.match(BETRAG)
   if (!t) return null
-  const zahl = Number(t[1].replace(/[.,   ]/g, ''))
+  const roh = t[1].trim()
+  const dez = roh.match(/^(.*\d)[.,](\d{1,2})$/)
+  const ganz = (dez ? dez[1] : roh).replace(/[.,   ]/g, '')
+  const zahl = Number(dez ? `${ganz}.${dez[2]}` : ganz)
   return Number.isFinite(zahl) ? zahl : null
 }
 const HOST = /\b((?:[a-z0-9-]+\.)+[a-z]{2,})\b/i
