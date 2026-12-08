@@ -19,13 +19,19 @@ export const rundenWort = (host: string): string => {
   return r.runde === 'neu' ? 'neue Runde' : 'alte Runde'
 }
 
+// `seit` ist, wann diese Wallet die Runde zum ersten Mal so gesehen hat — nicht, wann die Stelle umgestellt hat
+const gesehen = (r: RundenStand): string =>
+  tag(r.seit) === tag(r.zuletzt)
+    ? `erkannt ${tag(r.seit)}`
+    : `erkannt ${tag(r.seit)}, bestätigt ${tag(r.zuletzt)}`
+
 export const rundenUnter = (host: string): string => {
   const r = rundeDerStelle(host)
   if (!r)
     return 'zeigt sich nach „Angaben aktualisieren“ — die Stelle nennt keine Versionsnummer'
   return r.runde === 'neu'
-    ? `LNURLcash 0.19 · so seit ${tag(r.seit)}, zuletzt bestätigt ${tag(r.zuletzt)}`
-    : `veraltet — die Stelle ist noch nicht umgestellt, der Fork bedient sie weiter · zuletzt bestätigt ${tag(r.zuletzt)}`
+    ? `LNURLcash 0.19 · ${gesehen(r)}`
+    : `veraltet — die Stelle ist noch nicht umgestellt, der Fork bedient sie weiter · ${gesehen(r)}`
 }
 
 export const istAlteRunde = (host: string): boolean =>
