@@ -3201,3 +3201,32 @@ html[data-haut='fallblatt']
   max-height: 9em;
   overflow-y: auto;
 }
+
+/* Empfangen: „Deine Adresse“ — Adresse, QR, Eingänge abholen (2026-12-08) */
+.rz-deine-adresse {
+  margin: 0 0 22px;
+}
+.rz-adresse-text {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: center;
+  color: var(--rz-schrift);
+  cursor: pointer;
+}
+.rz-adresse-text .t {
+  display: block;
+  font-size: 19px;
+  word-break: break-all;
+}
+.rz-adresse-text .s {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--rz-leise);
+}
+.rz-qr.rz-qr-adresse {
+  max-width: 230px;
+}

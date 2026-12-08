@@ -6,7 +6,7 @@
 // Einfügen ist ein gewöhnliches Feld (lange drücken › Einfügen) statt der Zwischenablage-Berechtigung
 // des Browsers: die lehnte Chrome am Pixel still ab, „Schein einfügen“ tat nichts (Gerhard, 2026-10-11).
 import type {Component} from 'solid-js'
-import {createSignal, Match, Show, Switch} from 'solid-js'
+import {createSignal, For, Match, Show, Switch} from 'solid-js'
 import {A, useNavigate} from '@solidjs/router'
 
 import RequireWallet from '../components/RequireWallet'
@@ -23,6 +23,11 @@ import {
 import {istZahlziel} from './rechnung'
 import Scanansicht, {scanZustand} from './Scanansicht'
 import {setEingang} from './uebergabe'
+import Qr from '../components/Qr'
+import {registeredAddresses} from '../addressRegistry'
+import type {RegisteredAddress} from '../addressRegistry'
+import {useWallet} from '../WalletContext'
+import {adresseLnurl, adresseText, holeEingaenge} from './abholen'
 import {ausText} from './weitergabe'
 import './roehren.css'
 
@@ -86,8 +91,61 @@ const Kopf: Component<{titel: string; zurueck: string}> = props => (
   </div>
 )
 
+// „Deine Adresse“ (Gerhard, 2026-12-08): Adresse zum Kopieren, als QR, und Eingänge abholen — gleich auf der
+// Weiche statt unter Einstellungen → Ausgabestellen. Nur Adressen, deren Gebühr bezahlt ist.
+const DeineAdresse: Component<{a: RegisteredAddress}> = props => {
+  const {bearers, addBearer, logActivity} = useWallet()
+  const [holt, setHolt] = createSignal(false)
+  const kopieren = async () => {
+    try {
+      await navigator.clipboard.writeText(adresseText(props.a))
+      notify('Adresse kopiert.', NotifyKind.SUCCESS)
+    } catch {
+      notify(
+        'Kopieren ging nicht — lange auf die Adresse drücken.',
+        NotifyKind.ERROR
+      )
+    }
+  }
+  const abholen = async () => {
+    setHolt(true)
+    try {
+      await holeEingaenge(props.a, bearers(), {addBearer, logActivity})
+    } finally {
+      setHolt(false)
+    }
+  }
+  return (
+    <div class="rz-deine-adresse">
+      <span class="rz-eyebrow">Deine Adresse</span>
+      <button
+        type="button"
+        class="rz-adresse-text"
+        onClick={() => void kopieren()}
+      >
+        <span class="t">{adresseText(props.a)}</span>
+        <span class="s">
+          Antippen zum Kopieren · oder den QR scannen lassen
+        </span>
+      </button>
+      <div class="rz-qr rz-qr-adresse">
+        <Qr value={adresseLnurl(props.a)} />
+      </div>
+      <button
+        type="button"
+        class="rz-knopf an rz-weiter"
+        disabled={holt()}
+        onClick={() => void abholen()}
+      >
+        <span class="lbl">{holt() ? 'Sieht nach …' : 'Eingänge abholen'}</span>
+      </button>
+    </div>
+  )
+}
+
 const Empfangen: Component<{weg?: 'scannen' | 'einfuegen'}> = props => {
   const navigate = useNavigate()
+  const adressen = () => registeredAddresses().filter(a => !a.gebuehrOffen)
   const [text, setText] = createSignal('')
   const erkannt = () => erkenne(text())
 
@@ -218,6 +276,7 @@ const Empfangen: Component<{weg?: 'scannen' | 'einfuegen'}> = props => {
 
           <Match when={!props.weg}>
             <Kopf titel="Empfangen" zurueck="/wallet" />
+            <For each={adressen()}>{a => <DeineAdresse a={a} />}</For>
             <Show when={canScan()}>
               <A href="/empfangen/scannen" class="rz-option">
                 <span class="ic">

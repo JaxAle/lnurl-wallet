@@ -29,6 +29,7 @@ import {rundeVon} from '../lib/runde'
 import {decodeBolt11AmountMsat} from '../lib/bolt11'
 import {runAddressScan} from '../addressRecovery'
 import {setZuBezahlen} from '../roehren/rechnung'
+import {holeEingaenge} from '../roehren/abholen'
 import {useNavigate} from '@solidjs/router'
 import {
   registeredAddresses,
@@ -290,23 +291,7 @@ const AddressDialog: Component<AddressDialogProps> = props => {
   const abholen = async (addr: RegisteredAddress) => {
     setBusy(true)
     try {
-      const r = await runAddressScan(
-        addr.server,
-        addr.username,
-        bearers(),
-        {addBearer, logActivity},
-        {startIndex: addr.nextScanIndex ?? 0}
-      )
-      if (r.error) notify(r.error, NotifyKind.ERROR)
-      else if (r.recovered.length === 0)
-        notify('Nichts Neues angekommen.', NotifyKind.SUCCESS)
-      else
-        notify(
-          `${r.recovered.length} ${r.recovered.length === 1 ? 'Schein' : 'Scheine'} abgeholt, zusammen ${(
-            r.recovered.reduce((s, n) => s + n.amount, 0) / 1000
-          ).toLocaleString('de-DE')} Sats.`,
-          NotifyKind.SUCCESS
-        )
+      await holeEingaenge(addr, bearers(), {addBearer, logActivity})
     } finally {
       setBusy(false)
     }
