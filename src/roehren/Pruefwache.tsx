@@ -33,6 +33,8 @@ import {merkeSicherung} from './sicherung'
 import {aufDemSchirm, holeRechnungAb, offeneRechnungen} from './rechnungen'
 import {
   holeZurueck,
+  ruhend,
+  vergissRuhend,
   vergissZurueckholen,
   zurueckholenAuftrag,
   zurueckholenLaeuft,
@@ -194,6 +196,10 @@ const Pruefwache: Component = () => {
     for (const id of zurueckzuholen()) {
       const b = bearers().find(x => x.id === id)
       if (!b || b.spent) vergissZurueckholen(id)
+    }
+    for (const id of ruhend()) {
+      const b = bearers().find(x => x.id === id)
+      if (!b || b.spent) vergissRuhend(id)
     }
     const holen = zurueckzuholen()
       .map(id => bearers().find(b => b.id === id))

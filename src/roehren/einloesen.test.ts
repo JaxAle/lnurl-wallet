@@ -13,6 +13,25 @@ const speicher = new Map<string, string>()
 describe('Einlösen erkennen', () => {
   beforeEach(() => speicher.clear())
 
+  // „Nicht mehr versuchen“ (2026-12-08): ruhende Scheine weder fragen noch nach 7 Tagen vergessen
+  it('fragt ruhende Scheine nicht und behält sie', async () => {
+    merkeUnterwegs('r', 1000)
+    let gefragt = 0
+    const eingeloest = await pruefeRunde(
+      [{id: 'r', url: 'lnurl-r'}],
+      async () => {},
+      async () => {
+        gefragt++
+        return 'gone'
+      },
+      1000 + 30 * 24 * 60 * 60 * 1000,
+      new Set(['r'])
+    )
+    expect(eingeloest).toEqual([])
+    expect(gefragt).toBe(0)
+    expect(unterwegsIds()).toEqual(['r'])
+  })
+
   it('markiert einen aufgedeckten Schein, sobald die Ausgabestelle ihn als verbraucht meldet', async () => {
     merkeUnterwegs('a', 1000)
     const markiert: string[] = []

@@ -67,12 +67,15 @@ export const pruefeRunde = async (
   frage: (
     url: string
   ) => Promise<'live' | 'gone' | 'unknown'> = probeBurnedNote,
-  jetzt = Date.now()
+  jetzt = Date.now(),
+  // ruhende Scheine (zurueckholen.ts, „Nicht mehr versuchen“): nicht nachfragen, nicht vergessen
+  ruht: ReadonlySet<string> = new Set()
 ): Promise<string[]> => {
   const u = lies()
   const eingeloest: string[] = []
   for (const [id, seit] of Object.entries(u)) {
     const schein = scheine.find(s => s.id === id)
+    if (schein && !schein.spent && ruht.has(id)) continue
     // weg, schon ausgegeben, zu alt, oder Geheimnis liegt auf einem Gerät (keine k1 in der url)
     if (
       !schein ||

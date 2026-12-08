@@ -6,6 +6,7 @@ import {onCleanup, onMount} from 'solid-js'
 
 import {useWallet} from '../WalletContext'
 import {pruefeRunde, unterwegsIds} from './einloesen'
+import {ruhend} from './zurueckholen'
 
 // Abstand der Nachfragen: oft genug, dass der Absender es während der Übergabe sieht,
 // selten genug, dass die Ausgabestelle nicht belästigt wird (ein GET je Schein und Runde)
@@ -20,25 +21,31 @@ const EinloeseWache: Component = () => {
     if (laeuft || document.hidden || unterwegsIds().length === 0) return
     laeuft = true
     try {
-      await pruefeRunde(bearers(), async id => {
-        // eingelöst heißt wertlos: der Schein verschwindet, die Geschichte steht im Verlauf
-        // (Steve, 2026-10-12) — das Original kannte nur „als ausgegeben markieren“
-        const b = bearers().find(x => x.id === id)
-        if (b) {
-          let stelle = ''
-          try {
-            stelle = new URL(b.url).host
-          } catch {
-            // ohne Adresse eben ohne Ausgabestelle
+      await pruefeRunde(
+        bearers(),
+        async id => {
+          // eingelöst heißt wertlos: der Schein verschwindet, die Geschichte steht im Verlauf
+          // (Steve, 2026-10-12) — das Original kannte nur „als ausgegeben markieren“
+          const b = bearers().find(x => x.id === id)
+          if (b) {
+            let stelle = ''
+            try {
+              stelle = new URL(b.url).host
+            } catch {
+              // ohne Adresse eben ohne Ausgabestelle
+            }
+            logActivity(
+              'spent',
+              `${Math.floor(b.amount / 1000).toLocaleString('de-DE')} Sats gesendet — vom Empfänger eingelöst${stelle ? ` (${stelle})` : ''}.`,
+              b.label
+            )
           }
-          logActivity(
-            'spent',
-            `${Math.floor(b.amount / 1000).toLocaleString('de-DE')} Sats gesendet — vom Empfänger eingelöst${stelle ? ` (${stelle})` : ''}.`,
-            b.label
-          )
-        }
-        removeBearer(id)
-      })
+          removeBearer(id)
+        },
+        undefined,
+        undefined,
+        new Set(ruhend())
+      )
     } finally {
       laeuft = false
     }

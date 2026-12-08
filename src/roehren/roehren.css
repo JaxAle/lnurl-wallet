@@ -3263,3 +3263,14 @@ html[data-haut='fallblatt']
   font-size: 16px;
   cursor: pointer;
 }
+
+/* Verlauf › Unterwegs: Stand eines liegenden oder ruhenden Zurückholens (2026-12-08) */
+.rz-unterwegs-stand {
+  margin: -4px 0 10px;
+  font-size: 13px;
+  color: var(--rz-leise);
+}
+.rz-unterwegs-stand .rz-leise {
+  padding: 0;
+  font-size: 13px;
+}

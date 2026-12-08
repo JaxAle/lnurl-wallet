@@ -8,8 +8,17 @@ const speicher = new Map<string, string>()
   removeItem: (k: string) => void speicher.delete(k)
 }
 
-const {zurueckholenAuftrag, zurueckzuholen, vergissZurueckholen} =
-  await import('./zurueckholen')
+const {
+  zurueckholenAuftrag,
+  zurueckzuholen,
+  vergissZurueckholen,
+  merkeZurueckholen,
+  zurueckholenSeit,
+  darfAufgeben,
+  gibZurueckholenAuf,
+  ruhend,
+  EIN_TAG_MS
+} = await import('./zurueckholen')
 import type {Bearer} from '../storage'
 
 const schein = {
@@ -42,5 +51,31 @@ describe('Zurückholen als Auftrag', () => {
     expect(ctx.updateBearer).not.toHaveBeenCalled()
     vergissZurueckholen('a')
     expect(zurueckzuholen()).toEqual([])
+  })
+})
+
+// Gerhard, 2026-12-08: minty.exe.xyz verschwand, der Auftrag lief tagelang still weiter
+describe('Auftrag aufgeben', () => {
+  it('merkt sich, seit wann der Auftrag liegt; aufgeben erst nach einem Tag', () => {
+    merkeZurueckholen('m')
+    const seit = zurueckholenSeit('m')!
+    expect(seit).toBeGreaterThan(0)
+    expect(darfAufgeben('m', seit + 1000)).toBe(false)
+    expect(darfAufgeben('m', seit + EIN_TAG_MS)).toBe(true)
+    vergissZurueckholen('m')
+    expect(zurueckholenSeit('m')).toBeUndefined()
+  })
+  it('ein Auftrag ohne Zeit (vor dieser Fassung) darf gleich aufgegeben werden', () => {
+    expect(darfAufgeben('alt')).toBe(true)
+  })
+  it('„Nicht mehr versuchen“: Auftrag weg, Schein ruht; neu versuchen weckt ihn', () => {
+    merkeZurueckholen('r')
+    gibZurueckholenAuf('r')
+    expect(zurueckzuholen()).not.toContain('r')
+    expect(ruhend()).toContain('r')
+    merkeZurueckholen('r')
+    expect(ruhend()).not.toContain('r')
+    expect(zurueckzuholen()).toContain('r')
+    vergissZurueckholen('r')
   })
 })

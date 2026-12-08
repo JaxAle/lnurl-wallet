@@ -6,7 +6,14 @@ import {createMemo, createSignal, For, Show} from 'solid-js'
 
 import {notify, NotifyKind} from '../helpers'
 import {useWallet} from '../WalletContext'
-import {zurueckholenAuftrag, zurueckzuholen} from './zurueckholen'
+import {
+  darfAufgeben,
+  gibZurueckholenAuf,
+  ruhend,
+  zurueckholenAuftrag,
+  zurueckholenSeit,
+  zurueckzuholen
+} from './zurueckholen'
 import {istZahlung} from './bezahlwache'
 import {unterwegs} from './einloesen'
 
@@ -17,6 +24,9 @@ const host = (url: string): string => {
     return ''
   }
 }
+
+const tag = (ms: number) =>
+  new Date(ms).toLocaleDateString('de-DE', {day: 'numeric', month: 'numeric'})
 
 const UnterwegsListe: Component = () => {
   const {bearers, addBearer, updateBearer, removeBearer, logActivity} =
@@ -75,31 +85,64 @@ const UnterwegsListe: Component = () => {
         </Show>
         <For each={liste()}>
           {bearer => (
-            <div class="rz-zeile">
-              <span class="rz-lampe-klein" />
-              <span>
-                {Math.floor(bearer.amount / 1000).toLocaleString('de-DE')} Sats
-              </span>
-              <span class="rz-matt">{host(bearer.url)}</span>
-              {/* Auftrag liegt: leuchtend wie unter Scheine, keine blasse Taste (Gerhard, 2026-10-16) */}
-              <Show
-                when={!zurueckzuholen().includes(bearer.id)}
-                fallback={
-                  <span class="rz-unterwegs-zeile rz-zeilenknopf">
-                    wird zurückgeholt …
-                  </span>
-                }
-              >
-                <button
-                  type="button"
-                  class="rz-leise rz-zeilenknopf"
-                  disabled={holt() === bearer.id}
-                  onClick={() => void zurueckholen(bearer.id)}
+            <>
+              <div class="rz-zeile">
+                <span class="rz-lampe-klein" />
+                <span>
+                  {Math.floor(bearer.amount / 1000).toLocaleString('de-DE')}{' '}
+                  Sats
+                </span>
+                <span class="rz-matt">{host(bearer.url)}</span>
+                {/* Auftrag liegt: leuchtend wie unter Scheine, keine blasse Taste (Gerhard, 2026-10-16) */}
+                <Show
+                  when={!zurueckzuholen().includes(bearer.id)}
+                  fallback={
+                    <span class="rz-unterwegs-zeile rz-zeilenknopf">
+                      wird zurückgeholt …
+                    </span>
+                  }
                 >
-                  {holt() === bearer.id ? '…' : 'zurückholen'}
-                </button>
+                  <button
+                    type="button"
+                    class="rz-leise rz-zeilenknopf"
+                    disabled={holt() === bearer.id}
+                    onClick={() => void zurueckholen(bearer.id)}
+                  >
+                    {holt() === bearer.id
+                      ? '…'
+                      : ruhend().includes(bearer.id)
+                        ? 'neu versuchen'
+                        : 'zurückholen'}
+                  </button>
+                </Show>
+              </div>
+              {/* liegt der Auftrag: sagen, dass die Stelle nicht antwortet und seit wann; nach einem Tag
+            aufhören dürfen — der Schein bleibt, nur der Balken und die Versuche enden (Gerhard, 2026-12-08) */}
+              <Show when={zurueckzuholen().includes(bearer.id)}>
+                <p class="rz-unterwegs-stand">
+                  {host(bearer.url)} antwortet nicht
+                  {zurueckholenSeit(bearer.id) !== undefined
+                    ? ` · seit ${tag(zurueckholenSeit(bearer.id)!)}`
+                    : ''}
+                  <Show when={darfAufgeben(bearer.id)}>
+                    {' · '}
+                    <button
+                      type="button"
+                      class="rz-leise"
+                      onClick={() => gibZurueckholenAuf(bearer.id)}
+                    >
+                      Nicht mehr versuchen
+                    </button>
+                  </Show>
+                </p>
               </Show>
-            </div>
+              <Show when={ruhend().includes(bearer.id)}>
+                <p class="rz-unterwegs-stand">
+                  Ruht — {host(bearer.url)} hat nicht geantwortet. Der Schein
+                  bleibt bei dir; kommt die Stelle zurück, „neu versuchen“.
+                </p>
+              </Show>
+            </>
           )}
         </For>
       </section>

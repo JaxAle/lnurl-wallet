@@ -25,7 +25,8 @@ import {offenZurPruefung, pruefeEinen} from './Pruefwache'
 import {gebunden} from './klaerung'
 import type {Vorgang} from './klaerung'
 import {
-  vergissZurueckholen,
+  gibZurueckholenAuf,
+  ruhend,
   zurueckholenAuftrag,
   zurueckzuholen
 } from './zurueckholen'
@@ -530,7 +531,11 @@ const Scheine: Component<{motor: ScheineMotor}> = props => {
                     </button>
                     <div class="rz-etikett rz-unterwegs-zeile">
                       <span class="rz-lampe-klein" />{' '}
-                      {wirdGeholt(b.id) ? 'wird zurückgeholt …' : 'unterwegs'}
+                      {wirdGeholt(b.id)
+                        ? 'wird zurückgeholt …'
+                        : ruhend().includes(b.id)
+                          ? 'ruht'
+                          : 'unterwegs'}
                     </div>
                   </div>
                 )}
@@ -742,9 +747,12 @@ const Scheine: Component<{motor: ScheineMotor}> = props => {
                       <button
                         type="button"
                         class="rz-leise rz-block rz-mitte"
-                        onClick={() => vergissZurueckholen(s().id)}
+                        onClick={() => {
+                          gibZurueckholenAuf(s().id)
+                          setGezeigt(null)
+                        }}
                       >
-                        Nicht mehr zurückholen
+                        Nicht mehr versuchen
                       </button>
                     </Show>
                   </>

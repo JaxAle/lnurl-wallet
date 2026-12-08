@@ -107,7 +107,7 @@ import FiatValue from '../components/FiatValue'
 import Zaehlwerk from '../roehren/Zaehlwerk'
 import Knoepfe from '../roehren/Knoepfe'
 import {unterwegs} from '../roehren/einloesen'
-import {zurueckzuholen} from '../roehren/zurueckholen'
+import {ruhend, zurueckzuholen} from '../roehren/zurueckholen'
 import {
   alterText,
   erinnern,
@@ -1674,8 +1674,11 @@ const Wallet: Component<{
                   <For
                     each={[
                       {
+                        // ruhende („Nicht mehr versuchen“) nicht — sie stehen nur im Verlauf
                         liste: unterwegsScheine().filter(
-                          b => !zurueckzuholen().includes(b.id)
+                          b =>
+                            !zurueckzuholen().includes(b.id) &&
+                            !ruhend().includes(b.id)
                         ),
                         eins: '1 Schein unterwegs',
                         mehr: (n: number) => `${n} Scheine unterwegs`

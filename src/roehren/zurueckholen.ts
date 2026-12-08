@@ -165,12 +165,80 @@ const schreibeAuftraege = (l: string[]) => {
     // ohne Speicher bis zum Neuladen
   }
 }
+// seit wann ein Auftrag liegt (Gerhard, 2026-12-08: minty.exe.xyz war verschwunden, die Wallet versuchte
+// tagelang still weiter). Ältere Aufträge ohne Zeit gelten als „seit unbekannt“.
+const SEIT = 'fork_zurueckholen_seit'
+const liesSeit = (): Record<string, number> => {
+  try {
+    const m = JSON.parse(localStorage.getItem(SEIT) ?? '{}')
+    return m && typeof m === 'object' ? (m as Record<string, number>) : {}
+  } catch {
+    return {}
+  }
+}
+const [seitListe, setzeSeit] = createSignal<Record<string, number>>(liesSeit())
+const schreibeSeit = (m: Record<string, number>) => {
+  setzeSeit(m)
+  try {
+    localStorage.setItem(SEIT, JSON.stringify(m))
+  } catch {
+    // ohne Speicher bis zum Neuladen
+  }
+}
+export const zurueckholenSeit = (id: string): number | undefined =>
+  seitListe()[id]
+// nach einem Tag ohne Antwort (oder seit unbekannt) darf man aufhören
+export const EIN_TAG_MS = 24 * 60 * 60 * 1000
+export const darfAufgeben = (id: string, jetzt = Date.now()): boolean => {
+  const s = zurueckholenSeit(id)
+  return s === undefined || jetzt - s >= EIN_TAG_MS
+}
+
+// ruhende Scheine: der Auftrag ist aufgegeben, der Schein bleibt unter „Unterwegs“ mit „zurückholen“ für
+// später, aber ohne Balken auf der Startseite und ohne weitere Versuche
+const RUHT = 'fork_ruht'
+const liesRuht = (): string[] => {
+  try {
+    const l = JSON.parse(localStorage.getItem(RUHT) ?? '[]')
+    return Array.isArray(l) ? (l as string[]) : []
+  } catch {
+    return []
+  }
+}
+const [ruhend, setzeRuhend] = createSignal<string[]>(liesRuht())
+export {ruhend}
+const schreibeRuhend = (l: string[]) => {
+  setzeRuhend(l)
+  try {
+    localStorage.setItem(RUHT, JSON.stringify(l))
+  } catch {
+    // ohne Speicher bis zum Neuladen
+  }
+}
+
 export const merkeZurueckholen = (id: string) => {
+  if (ruhend().includes(id)) schreibeRuhend(ruhend().filter(x => x !== id))
   if (!zurueckzuholen().includes(id))
     schreibeAuftraege([...zurueckzuholen(), id])
+  if (seitListe()[id] === undefined)
+    schreibeSeit({...seitListe(), [id]: Date.now()})
 }
-export const vergissZurueckholen = (id: string) =>
+export const vergissZurueckholen = (id: string) => {
   schreibeAuftraege(zurueckzuholen().filter(x => x !== id))
+  if (seitListe()[id] !== undefined) {
+    const m = {...seitListe()}
+    delete m[id]
+    schreibeSeit(m)
+  }
+}
+// „Nicht mehr versuchen“: Auftrag beenden, Schein ruht — gelöscht wird nichts
+export const gibZurueckholenAuf = (id: string) => {
+  vergissZurueckholen(id)
+  if (!ruhend().includes(id)) schreibeRuhend([...ruhend(), id])
+}
+export const vergissRuhend = (id: string) => {
+  if (ruhend().includes(id)) schreibeRuhend(ruhend().filter(x => x !== id))
+}
 
 // je Schein höchstens ein Versuch zugleich — Taste und Prüfwache dürfen sich nicht überholen
 const laeuft = new Set<string>()
