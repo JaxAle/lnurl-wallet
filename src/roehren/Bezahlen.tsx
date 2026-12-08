@@ -59,9 +59,12 @@ import {
   bezahlenScannen,
   lnurlZahlziel,
   einfuegenGesperrt,
+  eingefuegt,
+  rechnungsAblauf,
   rechnungsZweck,
   saeubere,
   setEinfuegenGesperrt,
+  setEingefuegt,
   setBezahlenScannen,
   setZuBezahlen,
   zuBezahlen
@@ -113,14 +116,20 @@ const Bezahlen: Component = () => {
     if (!t) return null
     if (isBolt11Invoice(t)) {
       const msat = decodeBolt11AmountMsat(t)
+      const ablauf = rechnungsAblauf(t)
+      const vorbei = ablauf !== null && ablauf * 1000 < Date.now()
+      const zweck = rechnungsZweck(t)
+      const wofuer = zweck ? ` · „${zweck}“` : ''
       return {
         art: 'rechnung' as const,
         wert: t,
         satz:
           msat === null
             ? 'Rechnung ohne Betrag — bitte mit Betrag ausstellen lassen'
-            : `Rechnung über ${zahl(Math.floor(msat / 1000))} Sats erkannt`,
-        geht: msat !== null && msat > 0
+            : vorbei
+              ? `Abgelaufene Rechnung über ${zahl(Math.floor(msat / 1000))} Sats (seit ${new Date(ablauf! * 1000).toLocaleString('de-DE', {dateStyle: 'short', timeStyle: 'short'})})${wofuer} — leeren und neu einfügen`
+              : `Rechnung über ${zahl(Math.floor(msat / 1000))} Sats${wofuer}`,
+        geht: msat !== null && msat > 0 && !vorbei
       }
     }
     if (isLightningAddress(t))
@@ -200,6 +209,11 @@ const Bezahlen: Component = () => {
       setNurScan(true)
       if (canScan()) setScannen(true)
       else setScanFehler('Dieser Browser gibt die Kamera nicht frei.')
+    }
+    const e = eingefuegt()
+    if (e) {
+      setEingefuegt(null)
+      setText(e)
     }
     const t = zuBezahlen()
     if (t) {
@@ -516,21 +530,36 @@ const Bezahlen: Component = () => {
                 ins Feld und wähle „Einfügen“.
               </p>
             </Show>
-            <textarea
-              ref={feld}
-              id="bz-feld"
-              class="rz-feld"
-              rows="3"
-              placeholder="lnbc…, name@stelle.at oder lnurl1…"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck={false}
-              value={text()}
-              onInput={e => {
-                setGesperrt(false)
-                setText(e.currentTarget.value)
-              }}
-            />
+            <div class="rz-feld-huelle">
+              <textarea
+                ref={feld}
+                id="bz-feld"
+                class="rz-feld"
+                rows="3"
+                placeholder="lnbc…, name@stelle.at oder lnurl1…"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck={false}
+                value={text()}
+                onInput={e => {
+                  setGesperrt(false)
+                  setText(e.currentTarget.value)
+                }}
+              />
+              <Show when={text()}>
+                <button
+                  type="button"
+                  class="rz-feld-leeren"
+                  aria-label="Feld leeren"
+                  onClick={() => {
+                    setText('')
+                    feld?.focus()
+                  }}
+                >
+                  ✕
+                </button>
+              </Show>
+            </div>
             <Show when={erkannt()}>
               <p class="rz-erkannt" classList={{fremd: !erkannt()!.geht}}>
                 {erkannt()!.satz}

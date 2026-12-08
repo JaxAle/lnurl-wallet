@@ -40,6 +40,35 @@ export const rechnungsZweck = (pr: string): string | null => {
   }
 }
 
+// Ablauf einer Rechnung in Unix-Sekunden: Zeitstempel (die ersten 7 Wörter) plus Feld „x“ (BOLT-11, ohne x
+// gilt 3600). Damit fällt eine alte Rechnung in der Zwischenablage auf, bevor man sie bestätigt (Gerhard am
+// Pixel, 2026-12-08: „Rechnung einfügen“ sprang mit der bezahlten Anmeldegebühr gleich zum Bestätigen).
+const TAG_ABLAUF = 6 // 'x'
+const zahlAus = (w: number[]): number => w.reduce((n, x) => n * 32 + x, 0)
+export const rechnungsAblauf = (pr: string): number | null => {
+  try {
+    const w = bech32.decode(
+      pr.trim().toLowerCase() as `${string}1${string}`,
+      4096
+    ).words
+    const ende = w.length - 104
+    if (ende < 7) return null
+    const zeit = zahlAus(w.slice(0, 7))
+    let pos = 7
+    while (pos + 3 <= ende) {
+      const tag = w[pos]
+      const len = w[pos + 1]! * 32 + w[pos + 2]!
+      const start = pos + 3
+      if (start + len > ende) break
+      if (tag === TAG_ABLAUF) return zeit + zahlAus(w.slice(start, start + len))
+      pos = start + len
+    }
+    return zeit + 3600
+  } catch {
+    return null
+  }
+}
+
 // LUD-06 metadata: [["text/plain","…"], …]
 export const adressText = (metadata: string): string | null => {
   try {
@@ -107,6 +136,11 @@ export const istZahlziel = (roh: string): boolean => {
 import {createSignal} from 'solid-js'
 const [zuBezahlen, setZuBezahlen] = createSignal<string | null>(null)
 export {zuBezahlen, setZuBezahlen}
+// „Rechnung einfügen“ aus Senden: die Bezahlen-Seite zeigt den Inhalt erst im Feld, mit dem, was erkannt
+// wurde — weiter geht es erst mit „Weiter“ (Gerhard, 2026-12-08: eine alte Rechnung in der Zwischenablage
+// stand sonst ungefragt zum Bezahlen da, und eine Adresse ließ sich nicht eintippen)
+const [eingefuegt, setEingefuegt] = createSignal<string | null>(null)
+export {eingefuegt, setEingefuegt}
 // „Scannen“ aus Senden: die Bezahlen-Seite öffnet gleich die Kamera
 const [bezahlenScannen, setBezahlenScannen] = createSignal(false)
 export {bezahlenScannen, setBezahlenScannen}

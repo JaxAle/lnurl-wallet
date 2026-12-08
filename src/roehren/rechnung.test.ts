@@ -6,6 +6,7 @@ import {
   istZahlziel,
   keinZahlziel,
   lnurlZahlziel,
+  rechnungsAblauf,
   rechnungsZweck,
   saeubere
 } from './rechnung'
@@ -18,6 +19,10 @@ describe('Rechnung lesen', () => {
   it('liest Zweck und Betrag', () => {
     expect(rechnungsZweck(PR)).toBe('1 cup coffee')
     expect(decodeBolt11AmountMsat(PR)).toBe(250_000_000)
+  })
+  it('liest den Ablauf: Zeitstempel 1496314658 plus x = 60', () => {
+    expect(rechnungsAblauf(PR)).toBe(1496314658 + 60)
+    expect(rechnungsAblauf('kein')).toBeNull()
     expect(saeubere(' lightning:' + PR.toUpperCase() + ' ')).toBe(
       PR.toUpperCase()
     )

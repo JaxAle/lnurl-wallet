@@ -21,7 +21,7 @@ import {
   saeubere,
   setBezahlenScannen,
   setEinfuegenGesperrt,
-  setZuBezahlen
+  setEingefuegt
 } from './rechnung'
 import type {Bearer} from '../storage'
 import {useWallet} from '../WalletContext'
@@ -55,7 +55,7 @@ const Senden: Component = () => {
     setWeg('link')
   }
 
-  // Einfügen: Rechnung/Adresse aus der Zwischenablage → gleich zur Bestätigung beim Bezahlen.
+  // Einfügen: Rechnung/Adresse aus der Zwischenablage → ins Feld der Bezahlen-Seite (erst zeigen, 2026-12-08).
   // iPhone (Gerhard, 2026-11-01): Safari zeigt erst die Blase „Einsetzen“; ein zweiter Tipp daneben schloss
   // sie, das erste Lesen galt als verweigert und die Seite sprang weg, während der Finger schon auf der
   // nächsten Seite landete (Wallet, Verlauf). Darum: solange gelesen wird, kein zweites Lesen; wer die Blase
@@ -87,7 +87,7 @@ const Senden: Component = () => {
     if (verlassen) return
     const t = saeubere(roh)
     if (istZahlziel(t)) {
-      setZuBezahlen(t)
+      setEingefuegt(t)
       navigate('/bezahlen')
     } else notify(keinZahlziel(roh), NotifyKind.ERROR)
   }
