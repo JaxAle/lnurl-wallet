@@ -33,24 +33,54 @@ const AddonRun: Component = () => {
         when={addon()}
         keyed
         fallback={
-          <div class="setup-card">
-            <p>That addon doesn't exist.</p>
-            <A href="/extras/entwickler" class="hero-btn hero-btn-primary">
-              Back to Settings
+          // Fork (2026-12-08): Röhren-Stil und deutsch statt der alten Karte
+          <>
+            <div class="rz-seitenkopf">
+              <A
+                href="/extras"
+                class="rz-zurueck"
+                aria-label="Zurück zu den Extras"
+              >
+                ‹
+              </A>
+              <h2>Unbekannte Erweiterung</h2>
+            </div>
+            <p class="rz-hinweis">
+              Eine Erweiterung „{params.addonId}“ gibt es in dieser Wallet
+              nicht.
+            </p>
+            <A href="/extras" class="rz-knopf an rz-weiter rz-link-knopf">
+              <span class="lbl">Zu den Extras</span>
             </A>
-          </div>
+          </>
         }
       >
         {found => (
           <Show
             when={enabledAddonIds().has(found.manifest.id)}
             fallback={
-              <div class="setup-card">
-                <p>{found.manifest.name} is turned off.</p>
-                <A href="/extras/entwickler" class="hero-btn hero-btn-primary">
-                  Turn it on
+              <>
+                <div class="rz-seitenkopf">
+                  <A
+                    href="/extras"
+                    class="rz-zurueck"
+                    aria-label="Zurück zu den Extras"
+                  >
+                    ‹
+                  </A>
+                  <h2>{extraName(found.manifest.id) ?? found.manifest.name}</h2>
+                </div>
+                <p class="rz-hinweis">
+                  Diese Erweiterung ist ausgeschaltet. Einschalten lässt sie
+                  sich unter Extras → Für Entwickler.
+                </p>
+                <A
+                  href="/extras/entwickler"
+                  class="rz-knopf an rz-weiter rz-link-knopf"
+                >
+                  <span class="lbl">Zu „Für Entwickler“</span>
                 </A>
-              </div>
+              </>
             }
           >
             <RequireWallet>

@@ -31,6 +31,7 @@ import Activity from './pages/Activity'
 import Docs from './pages/Docs'
 import Vault from './pages/Vault'
 import Claim from './pages/Claim'
+import NichtGefunden from './roehren/NichtGefunden'
 import Settings from './pages/Settings'
 import Einstellungen from './roehren/Einstellungen'
 import PasswortSeite from './roehren/PasswortSeite'
@@ -199,7 +200,7 @@ const cleanup = render(
       AddressDialog.tsx) - kept as a redirect so old links/bookmarks still
       land somewhere useful instead of 404ing */}
       <Route path="/address" component={() => <Navigate href="/mint" />} />
-      <Route path="*" component={() => <h1>Page not found</h1>} />
+      <Route path="*" component={NichtGefunden} />
     </HashRouter>
   ),
   root!
