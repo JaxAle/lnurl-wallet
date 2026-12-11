@@ -29,6 +29,7 @@ import Rueckfrage from './Rueckfrage'
 import Wiederfinden from './Wiederfinden'
 import {setStandard, standardStelle} from './standard'
 import {istAlteRunde, rundenUnter, rundenWort} from './runden'
+import {holeSoftware, softwareVon} from './software'
 import {bekannteStellen, VORSCHLAG} from './vorschlaege'
 import './roehren.css'
 
@@ -172,7 +173,7 @@ export const AusgabestellenListe: Component<{
                             ? `${host} · ${erfahrungText(host)}`
                             : [
                                 host,
-                                istAlteRunde(host) && 'alte Runde',
+                                istAlteRunde(host) && 'älteres Protokoll',
                                 aufladeGebuehr(host) &&
                                   `Aufladen ${aufladeGebuehr(host)}`
                               ]
@@ -566,10 +567,11 @@ export const StelleSeite: Component<{motor: StelleMotor}> = props => {
     registeredAddresses().find(r => serverOf(r.server) === params.host)
   createEffect(() => {
     const s = stelle()
-    if (s)
-      frageAufladeGebuehr(
-        getTrustedMintAddress(s.server) || `mint@${params.host}`
-      )
+    if (!s) return
+    frageAufladeGebuehr(
+      getTrustedMintAddress(s.server) || `mint@${params.host}`
+    )
+    if (!softwareVon(params.host)) void holeSoftware(s.server)
   })
 
   const weg = () => {
@@ -782,6 +784,14 @@ export const StelleSeite: Component<{motor: StelleMotor}> = props => {
                 unter={rundenUnter(params.host)}
                 still
               />
+              <Show when={softwareVon(params.host)}>
+                <Zeile
+                  label="Software"
+                  wert={softwareVon(params.host)}
+                  unter="wie die Stelle sich selbst beschreibt"
+                  still
+                />
+              </Show>
               <Zeile label="Eingetragen seit" wert={datum(s().addedAt)} still />
               <Zeile label="Webseite" href={`https://${params.host}`} extern />
               <Show when={s().nodePubkey}>

@@ -1,5 +1,6 @@
 import type {Component} from 'solid-js'
 import {istAlteRunde, rundenUnter, rundenWort} from '../roehren/runden'
+import {holeSoftware, softwareVon} from '../roehren/software'
 import {
   Show,
   For,
@@ -1230,6 +1231,7 @@ const Mint: Component<{
     setRefreshingServer(mint.server)
     try {
       await addByAddress(address)
+      await holeSoftware(mint.server)
     } finally {
       setRefreshingServer(null)
     }
@@ -1508,6 +1510,9 @@ const Mint: Component<{
                         Protokoll: {rundenWort(serverOf(mint.server))} —{' '}
                         {rundenUnter(serverOf(mint.server))}
                       </p>
+                      <Show when={softwareVon(serverOf(mint.server))}>
+                        <p>Software: {softwareVon(serverOf(mint.server))}</p>
+                      </Show>
                       {/* advance warning of a planned shutdown (see
                     trustedMints.ts's TrustedMint.sunsetDate) - shown for any
                     mint this wallet holds notes from, prompting a move
