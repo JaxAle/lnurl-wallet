@@ -36,6 +36,7 @@ import {notify, NotifyKind} from '../helpers'
 import type {PayRequestInfo} from '../lnurlcash'
 import {
   decodeBolt11AmountMsat,
+  decodeBolt11Payee,
   fetchPayRequest,
   isBolt11Invoice,
   isLightningAddress,
@@ -81,6 +82,7 @@ import {
 } from './intern'
 import {isRegisteredAddress} from '../lib/internalTransfer'
 import {rundeVon} from '../lib/runde'
+import {trustedMints} from '../trustedMints'
 import Zaehlwerk from './Zaehlwerk'
 import {letzteAdressen, merkeAdresse, vergissAdresse} from './letzteAdressen'
 import './roehren.css'
@@ -354,7 +356,27 @@ const Bezahlen: Component = () => {
   // Betrag decken kann, ihr bester Schein (waehleSchein); die von selbst gewählte steht vorn, Antippen
   // von „Bezahlt aus“ wechselt der Reihe nach
   const [wahlStelle, setWahlStelle] = createSignal<string | null>(null)
-  const kandidaten = createMemo(() => scheineJeStelle(verfuegbar(), msat()))
+  // Geht die Rechnung an den Knoten einer eigenen Ausgabestelle (Vereins-QR bei 21linz: BTCPay und die Stelle
+  // auf demselben Knoten), müsste sich diese Stelle selbst bezahlen — das lehnt Knotensoftware ab. Solche
+  // Stellen fallen als Quelle weg (Gerhard am Pixel, 21.12.).
+  const selbstStellen = createMemo(() => {
+    const r = rechnung()
+    const empfaenger = r ? decodeBolt11Payee(r) : null
+    if (!empfaenger) return new Set<string>()
+    return new Set(
+      trustedMints()
+        .filter(m => m.nodePubkey?.toLowerCase() === empfaenger)
+        .map(m => serverOf(m.server))
+    )
+  })
+  const alleKandidaten = createMemo(() => scheineJeStelle(verfuegbar(), msat()))
+  const kandidaten = createMemo(() =>
+    alleKandidaten().filter(b => !selbstStellen().has(serverOf(b.url)))
+  )
+  // nur Stellen, die den Betrag decken könnten, aber wegen der Selbstzahlung ausfallen
+  const nurSelbst = () =>
+    kandidaten().length === 0 && alleKandidaten().length > 0
+  const selbstName = () => [...selbstStellen()].join(', ')
   const quelle = createMemo(
     () =>
       kandidaten().find(b => serverOf(b.url) === wahlStelle()) ??
@@ -768,7 +790,9 @@ const Bezahlen: Component = () => {
                       <span class="val" classList={{'rz-fehlt': !quelle()}}>
                         {quelle()
                           ? serverOf(quelle()!.url)
-                          : 'kein Schein reicht allein'}
+                          : nurSelbst()
+                            ? 'keine andere Stelle'
+                            : 'kein Schein reicht allein'}
                       </span>
                     </div>
                   </Show>
@@ -787,8 +811,26 @@ const Bezahlen: Component = () => {
             </div>
             <Show when={!quelle() && !intern()}>
               <p class="rz-hinweis">
-                Bezahlt wird aus einem Schein einer Ausgabestelle. Leg vorher
-                Scheine derselben Stelle zusammen oder lade auf.
+                <Show
+                  when={nurSelbst()}
+                  fallback={
+                    <>
+                      Bezahlt wird aus einem Schein einer Ausgabestelle. Leg
+                      vorher Scheine derselben Stelle zusammen oder lade auf.
+                    </>
+                  }
+                >
+                  Aus Scheinen von {selbstName()} geht das nicht: Die Rechnung
+                  gehört zum Knoten von {selbstName()} selbst, und eine Stelle
+                  kann sich nicht selbst bezahlen. Zahl aus Scheinen einer
+                  anderen Stelle oder mit einer anderen Wallet.
+                </Show>
+              </p>
+            </Show>
+            <Show when={quelle() && !intern() && selbstStellen().size > 0}>
+              <p class="rz-hinweis">
+                Nicht aus {selbstName()}: Die Rechnung gehört zu deren eigenem
+                Knoten.
               </p>
             </Show>
             <button

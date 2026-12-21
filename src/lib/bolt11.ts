@@ -1,5 +1,6 @@
 import {bech32} from '@scure/base'
 import {sha256} from '@noble/hashes/sha2.js'
+import {secp256k1} from '@noble/curves/secp256k1.js'
 import {bytesToHex, hexToBytes} from '@noble/hashes/utils.js'
 
 // bolt11 is bech32 - case-insensitive - so invoice equality is a
@@ -90,6 +91,7 @@ export const decodeBolt11AmountMsat = (pr: string): number | null => {
 // in "qpzry9x8gf2tvdw0s3jn54khce6mua7l"), not an arbitrary enum
 const BOLT11_TAG_PAYMENT_HASH = 1
 const BOLT11_TAG_DESCRIPTION_HASH = 23
+const BOLT11_TAG_PAYEE = 19
 
 // full bech32 decode this time (decodeBolt11AmountMsat above only reads the
 // human-readable part) - walks the tagged-field section for a 32-byte field
@@ -158,4 +160,56 @@ export const verifyMeltPreimage = (pr: string, preimage: string): boolean => {
   const expected = decodeBolt11PaymentHash(pr)
   if (!expected) return false
   return bytesToHex(sha256(hexToBytes(preimage))) === expected
+}
+
+// Fork (2026-12-21): der Empfängerknoten einer Rechnung — aus dem Feld 'n', sonst (der Normalfall) aus der
+// Unterschrift zurückgerechnet (BOLT-11: sha256(hrp || Datenteil ohne Unterschrift), recid im 65. Byte).
+// Gebraucht, um eine Rechnung zu erkennen, die an den Knoten der eigenen Ausgabestelle geht: die müsste sich
+// selbst bezahlen, und das lehnt Knotensoftware ab (Gerhard am Pixel, 12./21.12.: Spende 21linz → Vereins-QR).
+export const decodeBolt11Payee = (pr: string): string | null => {
+  const trimmed = pr.trim().toLowerCase()
+  try {
+    const {prefix, words} = bech32.decode(
+      trimmed as `${string}1${string}`,
+      2048
+    )
+    const fieldsEnd = words.length - 104
+    let pos = 7
+    while (pos + 3 <= fieldsEnd) {
+      const tag = words[pos]
+      const len = words[pos + 1]! * 32 + words[pos + 2]!
+      const start = pos + 3
+      const end = start + len
+      if (end > fieldsEnd) break
+      if (tag === BOLT11_TAG_PAYEE && len === 53)
+        return bytesToHex(
+          bech32.fromWords(words.slice(start, end)).slice(0, 33)
+        )
+      pos = end
+    }
+    // Datenteil (ohne Unterschrift) als Bytes, mit Nullbits auf volle Bytes aufgefüllt
+    const daten = words.slice(0, fieldsEnd)
+    const bytes: number[] = []
+    let acc = 0
+    let bits = 0
+    for (const w of daten) {
+      acc = (acc << 5) | w
+      bits += 5
+      while (bits >= 8) {
+        bits -= 8
+        bytes.push((acc >> bits) & 0xff)
+      }
+    }
+    if (bits > 0) bytes.push((acc << (8 - bits)) & 0xff)
+    const hrp = new TextEncoder().encode(prefix)
+    const digest = sha256(new Uint8Array([...hrp, ...bytes]))
+    const sig = bech32.fromWords(words.slice(fieldsEnd))
+    if (sig.length < 65) return null
+    const recidLeading = new Uint8Array([sig[64]!, ...sig.slice(0, 64)])
+    return bytesToHex(
+      secp256k1.recoverPublicKey(recidLeading, digest, {prehash: false})
+    )
+  } catch {
+    return null
+  }
 }

@@ -179,3 +179,18 @@ describe('bolt11 description hash (LUD-06)', () => {
     expect(invoiceMatchesMetadata(SPEC_PR_D, 'anything')).toBe(true)
   })
 })
+
+describe('decodeBolt11Payee', async () => {
+  const {decodeBolt11Payee} = await import('./bolt11')
+  // BOLT-11, Beispiel „Donation“ — unterschrieben mit dem Schlüssel der Spezifikation
+  const SPEC =
+    'lnbc1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdpl2pkx2ctnv5sxxmmwwd5kgetjypeh2ursdae8g6twvus8g6rfwvs8qun0dfjkxaq9qrsgq357wnc5r2ueh7ck6q93dj32dlqnls087fxdwk8qakdyafkq3yap9us6v52vjjsrvywa6rt52cm9r9zqt8r2t7mlcwspyetp5h2tztugp9lfyql'
+  it('rechnet den Empfänger aus der Unterschrift zurück', () => {
+    expect(decodeBolt11Payee(SPEC)).toBe(
+      '03e7156ae33b0a208d0744199163177e909e80176e55d97a2f221ede0f934dd9ad'
+    )
+  })
+  it('null bei Unsinn', () => {
+    expect(decodeBolt11Payee('lnbc1nichts')).toBeNull()
+  })
+})
