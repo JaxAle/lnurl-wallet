@@ -821,9 +821,9 @@ const Bezahlen: Component = () => {
                   }
                 >
                   Aus Scheinen von {selbstName()} geht das nicht: Die Rechnung
-                  gehört zum Knoten von {selbstName()} selbst, und eine Stelle
-                  kann sich nicht selbst bezahlen. Zahl aus Scheinen einer
-                  anderen Stelle oder mit einer anderen Wallet.
+                  gehört zu deren eigenem Knoten, und eine Stelle kann sich
+                  nicht selbst bezahlen. Zahl aus Scheinen einer anderen Stelle
+                  oder mit einer anderen Wallet.
                 </Show>
               </p>
             </Show>
