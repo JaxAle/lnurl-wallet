@@ -39,7 +39,9 @@ export const verfuegbar = (bearers: Bearer[]): Bearer[] => {
   )
 }
 
-type Plan = Vorbereitet & {quelle: Bearer; rechnung: string}
+// Kandidaten der Reihe nach (je Stelle einer, ohne die eigene Stelle des Empfängers); ist eine nicht
+// erreichbar, kommt die nächste dran — bevor irgendeine Stelle gefragt wurde, ist das eine Ablehnung
+type Plan = Vorbereitet & {kandidaten: Bearer[]; rechnung: string}
 
 export const vorbereite = (
   bearers: Bearer[],
@@ -61,19 +63,22 @@ export const vorbereite = (
       .map(m => serverOf(m.server))
   )
   const alle = scheineJeStelle(verfuegbar(bearers), msat)
-  const quelle = alle.find(b => !selbst.has(serverOf(b.url)))
-  if (!quelle)
+  const kandidaten = alle.filter(b => !selbst.has(serverOf(b.url)))
+  if (!kandidaten.length)
     return alle.length
       ? {
           code: 'OTHER',
           text: `Rechnung gehört zum Knoten von ${[...selbst].join(', ')}`
         }
       : {code: 'INSUFFICIENT_BALANCE', text: 'Kein Schein deckt den Betrag'}
-  const host = serverOf(quelle.url)
-  // muss geteilt werden: zuletzt gemessene Teilgebühr, mindestens 1 Sat (Profil: Limit inkl. Gebühr)
-  const gebuehrMsat =
-    quelle.amount === msat ? 0 : Math.max(teilGebuehrMsat(host), 1000)
-  return {msat, gebuehrMsat, quelle, rechnung}
+  // muss geteilt werden: zuletzt gemessene Teilgebühr, mindestens 1 Sat (Profil: Limit inkl. Gebühr);
+  // für das Limit zählt der teuerste Kandidat
+  const gebuehrMsat = Math.max(
+    ...kandidaten.map(b =>
+      b.amount === msat ? 0 : Math.max(teilGebuehrMsat(serverOf(b.url)), 1000)
+    )
+  )
+  return {msat, gebuehrMsat, kandidaten, rechnung}
 }
 
 export const zahle = async (
@@ -82,11 +87,21 @@ export const zahle = async (
   ctx: ZahlCtx,
   warten = WARTEN_MS
 ): Promise<Ergebnis> => {
-  const host = serverOf(plan.quelle.url)
-  if (!(await erreichbar(host)))
-    return {ok: false, klar: true, text: `${host} nicht erreichbar`}
-  const vorher = plan.quelle.amount
-  const schein = await scheinUeber(plan.quelle, plan.msat, ctx)
+  let quelle: Bearer | undefined
+  for (const b of plan.kandidaten)
+    if (await erreichbar(serverOf(b.url))) {
+      quelle = b
+      break
+    }
+  if (!quelle)
+    return {
+      ok: false,
+      klar: true,
+      text: 'Keine der Ausgabestellen ist gerade erreichbar'
+    }
+  const host = serverOf(quelle.url)
+  const vorher = quelle.amount
+  const schein = await scheinUeber(quelle, plan.msat, ctx)
   if (!schein) return {ok: false, klar: false, text: 'Teilen blieb unklar'}
   const gebuehrMsat = vorher === plan.msat ? 0 : teilGebuehrMsat(host)
   let ergebnis

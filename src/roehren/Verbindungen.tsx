@@ -116,9 +116,7 @@ const Verbindungen: Component = () => {
                 <input
                   id="nwc-monat"
                   class="rz-feld"
-                  type="number"
                   inputmode="numeric"
-                  min="1"
                   value={monat()}
                   onInput={e =>
                     setMonat(
@@ -135,9 +133,7 @@ const Verbindungen: Component = () => {
                 <input
                   id="nwc-je"
                   class="rz-feld"
-                  type="number"
                   inputmode="numeric"
-                  min="1"
                   value={je()}
                   onInput={e =>
                     setJe(
