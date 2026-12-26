@@ -17,7 +17,7 @@ import {
 } from '../lnurlcash'
 import type {Bearer} from '../storage'
 import {trustedMints} from '../trustedMints'
-import {scheinUeber, scheineJeStelle} from '../roehren/abspalten'
+import {scheinUeber, scheineJeStelle, teilbar} from '../roehren/abspalten'
 import {bezahlt, pruefeZahlung} from '../roehren/bezahlwache'
 import {teilGebuehrMsat} from '../roehren/gebuehren'
 import {erreichbar, gebunden} from '../roehren/klaerung'
@@ -71,7 +71,15 @@ export const vorbereite = (
       .filter(m => empfaenger && m.nodePubkey?.toLowerCase() === empfaenger)
       .map(m => serverOf(m.server))
   )
-  const alle = scheineJeStelle(verfuegbar(bearers), msat)
+  const da = verfuegbar(bearers)
+  const jeStelle = scheineJeStelle(da, msat)
+  // erst der beste Schein je Stelle, dann die übrigen passenden (lehnt eine Stelle einen ab)
+  const alle = [
+    ...jeStelle,
+    ...da
+      .filter(b => teilbar(b, msat) && !jeStelle.includes(b))
+      .sort((a, b) => a.amount - b.amount)
+  ]
   const kandidaten = alle.filter(b => !selbst.has(serverOf(b.url)))
   if (!kandidaten.length)
     return alle.length
