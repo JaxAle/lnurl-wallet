@@ -9,7 +9,10 @@ import {notify, NotifyKind} from '../helpers'
 import {useWallet} from '../WalletContext'
 import {
   imMonat,
+  JE_VORSCHLAG,
   legeAn,
+  limitAus,
+  MONAT_VORSCHLAG,
   RELAY_VORGABE,
   verbindungen,
   vergiss,
@@ -30,17 +33,25 @@ const ZUSTAND = {
 
 const Verbindungen: Component = () => {
   const {state} = useWallet()
-  const [name, setName] = createSignal('Hopp')
-  const [monat, setMonat] = createSignal(5000)
-  const [je, setJe] = createSignal(1000)
-  const [relay, setRelay] = createSignal(RELAY_VORGABE)
+  const [name, setName] = createSignal('')
+  const [monat, setMonat] = createSignal('')
+  const [je, setJe] = createSignal('')
+  const [relay, setRelay] = createSignal('')
   const [neu, setNeu] = createSignal<{name: string; link: string} | null>(null)
   const [frage, setFrage] = createSignal<Verbindung | null>(null)
 
   const anlegen = () => {
-    if (!/^wss:\/\/\S+$/.test(relay().trim()))
+    if (!name().trim())
+      return notify('Gib der Verbindung einen Namen.', NotifyKind.ERROR)
+    const imMonatSats = limitAus(monat(), MONAT_VORSCHLAG)
+    const jeSats = limitAus(je(), JE_VORSCHLAG)
+    if (imMonatSats === null || jeSats === null)
+      return notify('Limits bitte als ganze Sats eingeben.', NotifyKind.ERROR)
+    const url = relay().trim() || RELAY_VORGABE
+    if (!/^wss:\/\/\S+$/.test(url))
       return notify('Das Relay muss mit wss:// beginnen.', NotifyKind.ERROR)
-    const {verbindung, link} = legeAn(name(), monat(), je(), relay().trim())
+    const {verbindung, link} = legeAn(name(), imMonatSats, jeSats, url)
+    for (const leeren of [setName, setMonat, setJe, setRelay]) leeren('')
     setNeu({name: verbindung.name, link})
   }
   const kopieren = async () => {
@@ -101,6 +112,10 @@ const Verbindungen: Component = () => {
                 </For>
               </Gruppe>
               <Gruppe titel="Neue Verbindung">
+                <p class="rz-hinweis">
+                  Je App eine eigene Verbindung. Grau ist ein Vorschlag: Lässt
+                  du Limit oder Relay leer, gilt er.
+                </p>
                 <label class="rz-feldname" for="nwc-name">
                   Name der App
                 </label>
@@ -108,6 +123,8 @@ const Verbindungen: Component = () => {
                   id="nwc-name"
                   class="rz-feld"
                   value={name()}
+                  placeholder="z. B. Hopp"
+                  autocomplete="off"
                   onInput={e => setName(e.currentTarget.value)}
                 />
                 <label class="rz-feldname" for="nwc-monat">
@@ -118,14 +135,8 @@ const Verbindungen: Component = () => {
                   class="rz-feld"
                   inputmode="numeric"
                   value={monat()}
-                  onInput={e =>
-                    setMonat(
-                      Math.max(
-                        1,
-                        Math.floor(Number(e.currentTarget.value) || 0)
-                      )
-                    )
-                  }
+                  placeholder={zahl(MONAT_VORSCHLAG)}
+                  onInput={e => setMonat(e.currentTarget.value)}
                 />
                 <label class="rz-feldname" for="nwc-je">
                   Höchstens je Zahlung (Sats)
@@ -135,14 +146,8 @@ const Verbindungen: Component = () => {
                   class="rz-feld"
                   inputmode="numeric"
                   value={je()}
-                  onInput={e =>
-                    setJe(
-                      Math.max(
-                        1,
-                        Math.floor(Number(e.currentTarget.value) || 0)
-                      )
-                    )
-                  }
+                  placeholder={zahl(JE_VORSCHLAG)}
+                  onInput={e => setJe(e.currentTarget.value)}
                 />
                 <label class="rz-feldname" for="nwc-relay">
                   Relay
@@ -151,13 +156,14 @@ const Verbindungen: Component = () => {
                   id="nwc-relay"
                   class="rz-feld"
                   value={relay()}
+                  placeholder={RELAY_VORGABE}
                   autocapitalize="off"
                   spellcheck={false}
                   onInput={e => setRelay(e.currentTarget.value)}
                 />
                 <button
                   type="button"
-                  class="rz-knopf an rz-weiter"
+                  class="rz-knopf an rz-weiter rz-nwc-anlegen"
                   onClick={anlegen}
                 >
                   Verbindung anlegen

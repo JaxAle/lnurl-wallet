@@ -7,6 +7,8 @@ import {createSignal} from 'solid-js'
 import {neuerSchluessel, pubVon} from './ereignis'
 
 export const SCHLUESSEL = 'fork_nwc'
+export const MONAT_VORSCHLAG = 5000
+export const JE_VORSCHLAG = 1000
 export const RELAY_VORGABE = 'wss://relay.getalby.com/v1'
 export const METHODEN = ['pay_invoice', 'get_balance', 'get_info'] as const
 export type Methode = (typeof METHODEN)[number]
@@ -65,6 +67,15 @@ export const verbindungsLink = (
   geheim: string
 ) =>
   `nostr+walletconnect://${pubVon(v.dienstPriv)}?relay=${encodeURIComponent(v.relay)}&secret=${geheim}`
+
+// Eingabe eines Limits: leer = Vorschlag, „5.000“ und „5 000“ gelten als 5000, alles andere null
+export const limitAus = (text: string, vorschlag: number): number | null => {
+  const t = text.trim()
+  if (!t) return vorschlag
+  if (!/^\d+$|^\d{1,3}([. ]\d{3})+$/.test(t)) return null
+  const n = Number(t.replace(/[. ]/g, ''))
+  return n > 0 && Number.isSafeInteger(n) ? n : null
+}
 
 export const legeAn = (
   name: string,

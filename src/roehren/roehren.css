@@ -1247,6 +1247,14 @@ select {
   font-size: 18px;
   cursor: pointer;
 }
+.rz-feld[id^='nwc-']::placeholder {
+  color: inherit;
+  opacity: 0.4;
+  font-style: italic;
+}
+.rz-nwc-anlegen {
+  margin-top: 1rem;
+}
 .rz-feld:focus {
   outline: none;
   border-color: rgba(var(--rz-glut-rgb), 0.6);
