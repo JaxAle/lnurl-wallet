@@ -161,11 +161,16 @@ const NwcWache: Component = () => {
         relais.set(url, r)
         r.verbinde()
       }
-      r.abonniere({
-        kinds: [ANFRAGE],
-        '#p': liste.map(v => pubVon(v.dienstPriv)),
-        since: Math.floor(Date.now() / 1000) - MAX_ALTER_S
-      })
+      // je Verbindung ein eigener Filter: relay.getalby.com schließt Abos mit mehreren Schlüsseln in
+      // einem Filter („blocked: Request rejected“, gemessen 2026-12-26) — dann hört Beara gar nichts
+      const since = Math.floor(Date.now() / 1000) - MAX_ALTER_S
+      r.abonniere(
+        liste.map(v => ({
+          kinds: [ANFRAGE],
+          '#p': [pubVon(v.dienstPriv)],
+          since
+        }))
+      )
     }
   })
 

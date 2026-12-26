@@ -38,7 +38,7 @@ describe('Relais', () => {
       undefined,
       Falsch as any
     )
-    r.abonniere({kinds: [23194], '#p': ['ab']})
+    r.abonniere([{kinds: [23194], '#p': ['ab']}])
     r.verbinde()
     const ws = Falsch.letzter
     ws.auf()
@@ -54,6 +54,30 @@ describe('Relais', () => {
     const ok = r.sende(e)
     ws.bekomme(['OK', e.id, true, ''])
     expect(await ok).toBe(true)
+    r.schliesse()
+  })
+
+  it('schickt je Verbindung einen eigenen Filter und meldet ein abgelehntes Abo', () => {
+    const z: string[] = []
+    const r = new Relais(
+      'wss://x',
+      () => {},
+      x => z.push(x),
+      Falsch as any
+    )
+    const a = {kinds: [23194], '#p': ['aa']}
+    const b = {kinds: [23194], '#p': ['bb']}
+    r.verbinde()
+    const ws = Falsch.letzter
+    ws.auf()
+    r.abonniere([a, b])
+    expect(ws.gesendet).toEqual([['REQ', 'nwc', a, b]])
+    ws.bekomme(['EOSE', 'nwc'])
+    ws.bekomme(['CLOSED', 'fremd', ''])
+    expect(z).toEqual(['verbindet', 'verbunden'])
+    ws.bekomme(['CLOSED', 'nwc', 'blocked'])
+    ws.bekomme(['EOSE', 'nwc'])
+    expect(z.slice(2)).toEqual(['abgelehnt', 'verbunden'])
     r.schliesse()
   })
 })

@@ -28,7 +28,8 @@ const zahl = (n: number) => n.toLocaleString('de-DE')
 const ZUSTAND = {
   verbunden: 'verbunden',
   verbindet: 'verbindet …',
-  getrennt: 'getrennt'
+  getrennt: 'getrennt',
+  abgelehnt: 'lehnt die Abfrage ab'
 }
 
 const Verbindungen: Component = () => {

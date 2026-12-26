@@ -3,13 +3,15 @@
 import type {Ereignis} from './ereignis'
 
 export type Filter = {kinds?: number[]; '#p'?: string[]; since?: number}
-export type RelaisZustand = 'verbindet' | 'verbunden' | 'getrennt'
+// abgelehnt: verbunden, aber das Relay hat das Abo geschlossen (CLOSED) — es kommt nichts an
+export type RelaisZustand = 'verbindet' | 'verbunden' | 'getrennt' | 'abgelehnt'
 
 export class Relais {
   private ws: WebSocket | null = null
-  private abo: {id: string; filter: Filter} | null = null
+  private abo: {id: string; filter: Filter[]} | null = null
   private warte = 2000
   private aus = false
+  private abgelehnt = false
   private uhr: ReturnType<typeof setTimeout> | undefined
   private offen = new Map<string, (ok: boolean, text: string) => void>()
 
@@ -27,9 +29,10 @@ export class Relais {
     this.ws = ws
     ws.onopen = () => {
       this.warte = 2000
+      this.abgelehnt = false
       this.beiZustand('verbunden')
       if (this.abo)
-        ws.send(JSON.stringify(['REQ', this.abo.id, this.abo.filter]))
+        ws.send(JSON.stringify(['REQ', this.abo.id, ...this.abo.filter]))
     }
     ws.onmessage = m => {
       let d: unknown
@@ -41,6 +44,14 @@ export class Relais {
       if (!Array.isArray(d)) return
       if (d[0] === 'EVENT' && d[1] === this.abo?.id && d[2])
         this.beiEreignis(d[2] as Ereignis)
+      if (d[0] === 'CLOSED' && d[1] === this.abo?.id) {
+        this.abgelehnt = true
+        this.beiZustand('abgelehnt')
+      }
+      if (d[0] === 'EOSE' && d[1] === this.abo?.id && this.abgelehnt) {
+        this.abgelehnt = false
+        this.beiZustand('verbunden')
+      }
       if (d[0] === 'OK') {
         this.offen.get(d[1])?.(!!d[2], String(d[3] ?? ''))
         this.offen.delete(d[1])
@@ -57,10 +68,11 @@ export class Relais {
     ws.onerror = () => ws.close()
   }
 
-  abonniere(filter: Filter, id = 'nwc'): void {
+  // mehrere Filter = oder
+  abonniere(filter: Filter[], id = 'nwc'): void {
     this.abo = {id, filter}
     if (this.ws?.readyState === 1)
-      this.ws.send(JSON.stringify(['REQ', id, filter]))
+      this.ws.send(JSON.stringify(['REQ', id, ...filter]))
   }
 
   // wartet auf das OK des Relays (höchstens 10 s)
