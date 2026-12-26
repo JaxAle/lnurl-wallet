@@ -85,6 +85,15 @@ describe('NWC-Dienst', () => {
     expect(t.gezahlt()).toBe(1)
     expect(r2!.antwort).toEqual(r!.antwort)
   })
+  it('mitten in der Zahlung neu geladen: dieselbe Anfrage zahlt nicht noch einmal', async () => {
+    const t = werkzeug({ok: true, preimage: PRE, gebuehrMsat: 0})
+    await bearbeite(frage(zahl()), basis(), t.w, JETZT)
+    // Stand der Platte vom Moment vor der Zahlung
+    const r = await bearbeite(frage(zahl()), t.gespeichert[0], t.w, JETZT)
+    expect(t.gezahlt()).toBe(1)
+    expect(r!.antwort.error?.code).toBe('OTHER')
+    expect(r!.verbindung.ausgegebenMsat).toBe(101_000)
+  })
   it('zu alte Anfrage bleibt unbeantwortet', async () => {
     const t = werkzeug({ok: true, preimage: PRE, gebuehrMsat: 0})
     expect(

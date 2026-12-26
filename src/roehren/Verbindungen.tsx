@@ -20,7 +20,7 @@ import {
   type Verbindung
 } from '../nwc/verbindungen'
 import {Gruppe, Zeile} from './Bedienfeld'
-import {relaisZustand} from './NwcWache'
+import {antwortetHier, relaisZustand} from './NwcWache'
 import Rueckfrage from './Rueckfrage'
 import './roehren.css'
 
@@ -68,7 +68,9 @@ const Verbindungen: Component = () => {
     const teile = [
       `${zahl(Math.ceil(m.ausgegebenMsat / 1000))} von ${zahl(v.limitMonatSats)} Sats diesen Monat`,
       `höchstens ${zahl(v.limitZahlungSats)} je Zahlung`,
-      `${v.relay.replace('wss://', '')} ${ZUSTAND[relaisZustand(v.relay) ?? 'getrennt']}`
+      antwortetHier()
+        ? `${v.relay.replace('wss://', '')} ${ZUSTAND[relaisZustand(v.relay) ?? 'getrennt']}`
+        : 'ein anderer Beara-Tab antwortet'
     ]
     if (v.zuletzt)
       teile.push(

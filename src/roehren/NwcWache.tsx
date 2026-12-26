@@ -8,6 +8,7 @@ import {
   createMemo,
   createSignal,
   onCleanup,
+  onMount,
   untrack
 } from 'solid-js'
 
@@ -25,6 +26,7 @@ import {entschluessele04, verschluessele04} from '../nwc/nip04'
 import {Relais, type RelaisZustand} from '../nwc/relais'
 import {
   aktive,
+  nachlesen,
   speichere,
   verbindungen,
   type Verbindung
@@ -36,6 +38,12 @@ const [zustaende, setZustaende] = createSignal<Record<string, RelaisZustand>>(
 )
 export const relaisZustand = (url: string): RelaisZustand | undefined =>
   zustaende()[url]
+
+// Von mehreren offenen Tabs antwortet immer nur einer, sonst zahlt jeder dieselbe Anfrage. Schließt oder
+// sperrt sich der eine, übernimmt der nächste (Web Lock, wie storageLock.ts).
+const SPERRE = 'fork-nwc'
+const [dran, setDran] = createSignal(false)
+export const antwortetHier = dran
 
 const ANFRAGE = 23194
 const ANTWORT = 23195
@@ -130,6 +138,7 @@ const NwcWache: Component = () => {
       .join('|')
   )
   createEffect(() => {
+    if (!dran()) return
     plan()
     const akt = untrack(aktive)
     const jeRelay = new Map<string, Verbindung[]>()
@@ -174,7 +183,27 @@ const NwcWache: Component = () => {
     }
   })
 
+  const abbruch = new AbortController()
+  let loslassen = () => {}
+  onMount(() => {
+    const locks = navigator.locks
+    // ohne Web Locks (alter Browser, http) antwortet jeder Tab wie bisher
+    if (!locks) return void setDran(true)
+    void locks
+      .request(SPERRE, {signal: abbruch.signal}, () => {
+        if (abbruch.signal.aborted) return
+        nachlesen()
+        setDran(true)
+        return new Promise<void>(fertig => (loslassen = fertig))
+      })
+      .catch(() => {})
+  })
+
   onCleanup(() => {
+    abbruch.abort()
+    setDran(false)
+    // laufende Zahlungen erst zu Ende verbuchen, dann darf der nächste Tab
+    void Promise.all(ketten.values()).then(() => loslassen())
     for (const r of relais.values()) r.schliesse()
     relais.clear()
     setZustaende({})

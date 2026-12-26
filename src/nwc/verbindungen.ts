@@ -55,14 +55,32 @@ const [alle, setAlle] = createSignal<Verbindung[]>(lies())
 export const verbindungen = alle
 export const aktive = () => alle().filter(v => !v.widerrufen)
 
-// vor jeder Antwort aufrufen: was ausgegeben wurde, steht auf der Platte, bevor die App es erfährt
-export const speichere = (v: Verbindung): void => {
-  const neu = alle().some(x => x.id === v.id)
-    ? alle().map(x => (x.id === v.id ? v : x))
-    : [...alle(), v]
+// Geändert wird immer der Stand der Platte, nicht der im Speicher: ein zweiter Tab kann inzwischen
+// etwas angelegt oder widerrufen haben.
+export const nachlesen = (): void => void setAlle(lies())
+const aendere = (f: (v: Verbindung[]) => Verbindung[]): void => {
+  const neu = f(lies())
   localStorage.setItem(SCHLUESSEL, JSON.stringify(neu))
   setAlle(neu)
 }
+if (typeof window !== 'undefined')
+  window.addEventListener('storage', e => {
+    if (e.key === SCHLUESSEL || e.key === null) nachlesen()
+  })
+
+// Neuer Stand einer bestehenden Verbindung — vor jeder Antwort aufrufen: was ausgegeben wurde, steht auf
+// der Platte, bevor die App es erfährt. Ein Widerruf während einer laufenden Zahlung bleibt bestehen,
+// eine inzwischen entfernte Verbindung kommt nicht zurück.
+export const speichere = (v: Verbindung): void =>
+  aendere(da =>
+    da.map(x =>
+      x.id !== v.id
+        ? x
+        : x.widerrufen
+          ? {...v, widerrufen: x.widerrufen, link: undefined}
+          : v
+    )
+  )
 
 export const verbindungsLink = (
   v: Pick<Verbindung, 'dienstPriv' | 'relay'>,
@@ -101,19 +119,18 @@ export const legeAn = (
     beantwortet: {}
   }
   const link = verbindungsLink(v, geheim)
-  speichere({...v, link})
+  aendere(da => [...da, {...v, link}])
   return {verbindung: {...v, link}, link}
 }
 
 export const widerrufe = (id: string, jetzt = Date.now()): void => {
-  const v = alle().find(x => x.id === id)
-  if (v) speichere({...v, widerrufen: jetzt, link: undefined})
+  aendere(da =>
+    da.map(v => (v.id === id ? {...v, widerrufen: jetzt, link: undefined} : v))
+  )
 }
 
 export const vergiss = (id: string): void => {
-  const neu = alle().filter(x => x.id !== id)
-  localStorage.setItem(SCHLUESSEL, JSON.stringify(neu))
-  setAlle(neu)
+  aendere(da => da.filter(x => x.id !== id))
 }
 
 // im neuen Monat beginnt das Limit von vorn

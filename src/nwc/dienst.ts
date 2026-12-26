@@ -121,8 +121,23 @@ export const bearbeite = async (
       )
     )
 
-  // abbuchen und speichern, bevor die Stelle gefragt wird
-  v = {...v, ausgegebenMsat: v.ausgegebenMsat + kosten}
+  // abbuchen und speichern, bevor die Stelle gefragt wird — samt vorläufiger Antwort: wird Beara mitten in
+  // der Zahlung neu geladen, zahlt dieselbe Anfrage danach nicht noch einmal
+  v = {
+    ...v,
+    ausgegebenMsat: v.ausgegebenMsat + kosten,
+    beantwortet: {
+      ...v.beantwortet,
+      [anfrage.id]: {
+        zeit: jetzt,
+        antwort: fehler(
+          methode,
+          'OTHER',
+          'Unterbrochen — die Zahlung kann noch unterwegs sein'
+        )
+      }
+    }
+  }
   w.speichere(v)
   let e: Ergebnis
   try {

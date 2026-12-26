@@ -4,7 +4,9 @@ import {
   legeAn,
   limitAus,
   SCHLUESSEL,
+  speichere,
   verbindungen,
+  vergiss,
   widerrufe
 } from './verbindungen'
 
@@ -29,4 +31,28 @@ it('Link bleibt bis zum Widerruf abrufbar, danach nicht mehr auf der Platte', ()
   expect(localStorage.getItem(SCHLUESSEL)).toContain(link)
   widerrufe(verbindung.id)
   expect(localStorage.getItem(SCHLUESSEL)).not.toContain('secret=')
+})
+
+it('Widerruf während einer Zahlung bleibt, Entferntes kommt nicht zurück', () => {
+  const {verbindung: v} = legeAn('noStrudel', 5000, 100)
+  const da = () => verbindungen().find(x => x.id === v.id)
+  widerrufe(v.id)
+  speichere({...v, ausgegebenMsat: 21_000})
+  expect(da()).toMatchObject({ausgegebenMsat: 21_000})
+  expect(da()!.widerrufen).toBeGreaterThan(0)
+  expect(da()!.link).toBeUndefined()
+  vergiss(v.id)
+  speichere(v)
+  expect(da()).toBeUndefined()
+})
+
+it('ändert den Stand der Platte: was ein anderer Tab anlegte, bleibt', () => {
+  const {verbindung: a} = legeAn('A', 5000, 100)
+  const fremd = {...a, id: 'fremd', name: 'aus Tab 2'}
+  platte.set(
+    SCHLUESSEL,
+    JSON.stringify([...JSON.parse(platte.get(SCHLUESSEL)!), fremd])
+  )
+  speichere({...a, ausgegebenMsat: 1000})
+  expect(verbindungen().map(x => x.id)).toContain('fremd')
 })
