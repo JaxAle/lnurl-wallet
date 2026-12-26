@@ -114,7 +114,7 @@ const Verbindungen: Component = () => {
               <Gruppe titel="Neue Verbindung">
                 <p class="rz-hinweis">
                   Je App eine eigene Verbindung. Grau ist ein Vorschlag: Lässt
-                  du Limit oder Relay leer, gilt er.
+                  du Limit oder Relay leer, wird der Vorschlag übernommen.
                 </p>
                 <label class="rz-feldname" for="nwc-name">
                   Name der App
