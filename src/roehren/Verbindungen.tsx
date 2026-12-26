@@ -237,7 +237,7 @@ const Verbindungen: Component = () => {
                     />
                     <button
                       type="button"
-                      class="rz-knopf an rz-weiter rz-nwc-anlegen"
+                      class="rz-knopf an rz-weiter rz-nwc-knopf"
                       onClick={anlegen}
                     >
                       Verbindung anlegen
@@ -274,14 +274,14 @@ const Verbindungen: Component = () => {
                   />
                   <button
                     type="button"
-                    class="rz-knopf an rz-weiter rz-nwc-anlegen"
+                    class="rz-knopf an rz-weiter rz-nwc-knopf"
                     onClick={uebernehmen}
                   >
                     Speichern
                   </button>
                   <button
                     type="button"
-                    class="rz-knopf"
+                    class="rz-knopf rz-weiter rz-nwc-knopf"
                     onClick={() => setOffenId('')}
                   >
                     Abbrechen
@@ -308,14 +308,14 @@ const Verbindungen: Component = () => {
               <Qr value={n().link} />
               <button
                 type="button"
-                class="rz-knopf"
+                class="rz-knopf rz-weiter rz-nwc-knopf"
                 onClick={() => void kopieren()}
               >
                 Link kopieren
               </button>
               <button
                 type="button"
-                class="rz-knopf an rz-weiter"
+                class="rz-knopf an rz-weiter rz-nwc-knopf"
                 onClick={() => setNeu(null)}
               >
                 Fertig
