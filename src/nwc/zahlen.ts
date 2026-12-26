@@ -8,6 +8,8 @@ import {
   fetchInvoiceVerification,
   meltNote,
   NoteSpentError,
+  NoteUnknownError,
+  PendingNoteError,
   requireNoteK1,
   sameInvoice,
   serverOf,
@@ -27,6 +29,13 @@ export type ZahlCtx = Parameters<typeof scheinUeber>[2] & {
   removeBearer: (id: string) => void | Promise<void>
   logActivity: (kind: any, text: string, label?: string) => void
 }
+
+// die Stelle hat geantwortet und den Schein abgelehnt — nichts ist geflossen
+const abgelehnt = (err: unknown) =>
+  err instanceof NoteUnknownError ||
+  err instanceof NoteSpentError ||
+  err instanceof PendingNoteError ||
+  err instanceof ServiceError
 
 const WARTEN_MS = 45_000
 const TAKT_MS = 2_000
@@ -87,22 +96,29 @@ export const zahle = async (
   ctx: ZahlCtx,
   warten = WARTEN_MS
 ): Promise<Ergebnis> => {
-  let quelle: Bearer | undefined
-  for (const b of plan.kandidaten)
-    if (await erreichbar(serverOf(b.url))) {
-      quelle = b
-      break
+  // der Reihe nach: nicht erreichbar, oder die Stelle lehnt den Schein ab (unbekannt, ausgegeben,
+  // schwebt) → nächster Kandidat. Bis zum Einschmelzen fließt nichts an den Empfänger.
+  let schein: Bearer | null = null
+  let host = ''
+  let vorher = 0
+  let grund = 'Keine der Ausgabestellen ist gerade erreichbar'
+  for (const b of plan.kandidaten) {
+    if (!(await erreichbar(serverOf(b.url)))) continue
+    try {
+      schein = await scheinUeber(b, plan.msat, ctx)
+    } catch (err) {
+      if (abgelehnt(err)) {
+        grund = (err as Error).message
+        continue
+      }
+      return {ok: false, klar: false, text: (err as Error).message}
     }
-  if (!quelle)
-    return {
-      ok: false,
-      klar: true,
-      text: 'Keine der Ausgabestellen ist gerade erreichbar'
-    }
-  const host = serverOf(quelle.url)
-  const vorher = quelle.amount
-  const schein = await scheinUeber(quelle, plan.msat, ctx)
-  if (!schein) return {ok: false, klar: false, text: 'Teilen blieb unklar'}
+    if (!schein) return {ok: false, klar: false, text: 'Teilen blieb unklar'}
+    host = serverOf(b.url)
+    vorher = b.amount
+    break
+  }
+  if (!schein) return {ok: false, klar: true, text: grund}
   const gebuehrMsat = vorher === plan.msat ? 0 : teilGebuehrMsat(host)
   let ergebnis
   try {
@@ -115,7 +131,7 @@ export const zahle = async (
     if (err instanceof NoteSpentError)
       await ctx.updateBearer(schein.id, {spent: true})
     // eine Antwort der Stelle (ERROR) heißt: nicht angestoßen; sonst weiß man es nicht
-    const klar = err instanceof NoteSpentError || err instanceof ServiceError
+    const klar = abgelehnt(err)
     return {ok: false, klar, text: (err as Error).message}
   }
   const zahlung = {
