@@ -1,13 +1,15 @@
 // Nostr Wallet Connect in den Einstellungen (Gerhard 2026-12-26, Idee-Karte NWC): Verbindung anlegen,
 // Link/QR zeigen, bis die App sich zum ersten Mal meldet, Limits, widerrufen.
 import type {Component} from 'solid-js'
-import {createSignal, For, Show} from 'solid-js'
+import {createMemo, createSignal, For, Show} from 'solid-js'
 import {A} from '@solidjs/router'
 
 import Qr from '../components/Qr'
 import {notify, NotifyKind} from '../helpers'
 import {useWallet} from '../WalletContext'
 import {
+  aktive,
+  bearbeiteAngaben,
   imMonat,
   JE_VORSCHLAG,
   legeAn,
@@ -32,6 +34,55 @@ const ZUSTAND = {
   abgelehnt: 'lehnt die Abfrage ab'
 }
 
+// Name und Limits — beim Anlegen und beim Ändern dieselben Felder
+const Felder: Component<{
+  id: string
+  name: string
+  setName: (v: string) => void
+  monat: string
+  setMonat: (v: string) => void
+  je: string
+  setJe: (v: string) => void
+  monatVorschlag: number
+  jeVorschlag: number
+}> = p => (
+  <>
+    <label class="rz-feldname" for={`${p.id}-name`}>
+      Name der App
+    </label>
+    <input
+      id={`${p.id}-name`}
+      class="rz-feld"
+      value={p.name}
+      placeholder="z. B. Hopp"
+      autocomplete="off"
+      onInput={e => p.setName(e.currentTarget.value)}
+    />
+    <label class="rz-feldname" for={`${p.id}-monat`}>
+      Limit im Monat (Sats)
+    </label>
+    <input
+      id={`${p.id}-monat`}
+      class="rz-feld"
+      inputmode="numeric"
+      value={p.monat}
+      placeholder={zahl(p.monatVorschlag)}
+      onInput={e => p.setMonat(e.currentTarget.value)}
+    />
+    <label class="rz-feldname" for={`${p.id}-je`}>
+      Höchstens je Zahlung (Sats)
+    </label>
+    <input
+      id={`${p.id}-je`}
+      class="rz-feld"
+      inputmode="numeric"
+      value={p.je}
+      placeholder={zahl(p.jeVorschlag)}
+      onInput={e => p.setJe(e.currentTarget.value)}
+    />
+  </>
+)
+
 const Verbindungen: Component = () => {
   const {state} = useWallet()
   const [name, setName] = createSignal('')
@@ -40,6 +91,31 @@ const Verbindungen: Component = () => {
   const [relay, setRelay] = createSignal('')
   const [neu, setNeu] = createSignal<{name: string; link: string} | null>(null)
   const [frage, setFrage] = createSignal<Verbindung | null>(null)
+  // gerade offen zum Ändern; widerruft ein anderer Tab sie, geht es zurück zur Liste
+  const [offenId, setOffenId] = createSignal('')
+  const offen = createMemo(() => aktive().find(v => v.id === offenId()))
+  const [nameNeu, setNameNeu] = createSignal('')
+  const [monatNeu, setMonatNeu] = createSignal('')
+  const [jeNeu, setJeNeu] = createSignal('')
+
+  const oeffne = (v: Verbindung) => {
+    setNameNeu(v.name)
+    setMonatNeu(String(v.limitMonatSats))
+    setJeNeu(String(v.limitZahlungSats))
+    setOffenId(v.id)
+  }
+  const uebernehmen = () => {
+    const v = offen()!
+    if (!nameNeu().trim())
+      return notify('Gib der Verbindung einen Namen.', NotifyKind.ERROR)
+    const limitMonatSats = limitAus(monatNeu(), v.limitMonatSats)
+    const limitZahlungSats = limitAus(jeNeu(), v.limitZahlungSats)
+    if (limitMonatSats === null || limitZahlungSats === null)
+      return notify('Limits bitte als ganze Sats eingeben.', NotifyKind.ERROR)
+    bearbeiteAngaben(v.id, {name: nameNeu(), limitMonatSats, limitZahlungSats})
+    setOffenId('')
+    notify('Verbindung geändert.', NotifyKind.SUCCESS)
+  }
 
   const anlegen = () => {
     if (!name().trim())
@@ -98,99 +174,126 @@ const Verbindungen: Component = () => {
         <Show
           when={neu()}
           fallback={
-            <>
-              <Gruppe titel="Verbunden">
-                <For
-                  each={verbindungen().filter(v => !v.widerrufen)}
-                  fallback={<p class="rz-hinweis">Noch keine Verbindung.</p>}
-                >
-                  {v => (
-                    <>
+            <Show
+              when={offen()}
+              fallback={
+                <>
+                  <Gruppe titel="Verbunden">
+                    <For
+                      each={verbindungen().filter(v => !v.widerrufen)}
+                      fallback={
+                        <p class="rz-hinweis">Noch keine Verbindung.</p>
+                      }
+                    >
+                      {v => (
+                        <>
+                          <Zeile
+                            label={v.name}
+                            unter={unter(v)}
+                            wert="ändern"
+                            onClick={() => oeffne(v)}
+                          />
+                          <Show when={v.link}>
+                            <Zeile
+                              label="Link und QR nochmal zeigen"
+                              unter={`Geht, bis sich „${v.name}“ zum ersten Mal meldet`}
+                              onClick={() =>
+                                setNeu({name: v.name, link: v.link!})
+                              }
+                            />
+                          </Show>
+                        </>
+                      )}
+                    </For>
+                  </Gruppe>
+                  <Gruppe titel="Neue Verbindung">
+                    <p class="rz-hinweis">
+                      Je App eine eigene Verbindung. Grau ist ein Vorschlag:
+                      Lässt du Limit oder Relay leer, wird der Vorschlag
+                      übernommen.
+                    </p>
+                    <Felder
+                      id="nwc"
+                      name={name()}
+                      setName={setName}
+                      monat={monat()}
+                      setMonat={setMonat}
+                      je={je()}
+                      setJe={setJe}
+                      monatVorschlag={MONAT_VORSCHLAG}
+                      jeVorschlag={JE_VORSCHLAG}
+                    />
+                    <label class="rz-feldname" for="nwc-relay">
+                      Relay
+                    </label>
+                    <input
+                      id="nwc-relay"
+                      class="rz-feld"
+                      value={relay()}
+                      placeholder={RELAY_VORGABE}
+                      autocapitalize="off"
+                      spellcheck={false}
+                      onInput={e => setRelay(e.currentTarget.value)}
+                    />
+                    <button
+                      type="button"
+                      class="rz-knopf an rz-weiter rz-nwc-anlegen"
+                      onClick={anlegen}
+                    >
+                      Verbindung anlegen
+                    </button>
+                  </Gruppe>
+                  <For each={verbindungen().filter(v => v.widerrufen)}>
+                    {v => (
                       <Zeile
-                        label={v.name}
-                        unter={unter(v)}
-                        wert="widerrufen"
-                        onClick={() => setFrage(v)}
+                        label={`${v.name} (widerrufen)`}
+                        unter="Antippen entfernt den Eintrag"
+                        onClick={() => vergiss(v.id)}
                       />
-                      <Show when={v.link}>
-                        <Zeile
-                          label="Link und QR nochmal zeigen"
-                          unter={`Geht, bis sich „${v.name}“ zum ersten Mal meldet`}
-                          onClick={() => setNeu({name: v.name, link: v.link!})}
-                        />
-                      </Show>
-                    </>
-                  )}
-                </For>
-              </Gruppe>
-              <Gruppe titel="Neue Verbindung">
-                <p class="rz-hinweis">
-                  Je App eine eigene Verbindung. Grau ist ein Vorschlag: Lässt
-                  du Limit oder Relay leer, wird der Vorschlag übernommen.
-                </p>
-                <label class="rz-feldname" for="nwc-name">
-                  Name der App
-                </label>
-                <input
-                  id="nwc-name"
-                  class="rz-feld"
-                  value={name()}
-                  placeholder="z. B. Hopp"
-                  autocomplete="off"
-                  onInput={e => setName(e.currentTarget.value)}
-                />
-                <label class="rz-feldname" for="nwc-monat">
-                  Limit im Monat (Sats)
-                </label>
-                <input
-                  id="nwc-monat"
-                  class="rz-feld"
-                  inputmode="numeric"
-                  value={monat()}
-                  placeholder={zahl(MONAT_VORSCHLAG)}
-                  onInput={e => setMonat(e.currentTarget.value)}
-                />
-                <label class="rz-feldname" for="nwc-je">
-                  Höchstens je Zahlung (Sats)
-                </label>
-                <input
-                  id="nwc-je"
-                  class="rz-feld"
-                  inputmode="numeric"
-                  value={je()}
-                  placeholder={zahl(JE_VORSCHLAG)}
-                  onInput={e => setJe(e.currentTarget.value)}
-                />
-                <label class="rz-feldname" for="nwc-relay">
-                  Relay
-                </label>
-                <input
-                  id="nwc-relay"
-                  class="rz-feld"
-                  value={relay()}
-                  placeholder={RELAY_VORGABE}
-                  autocapitalize="off"
-                  spellcheck={false}
-                  onInput={e => setRelay(e.currentTarget.value)}
-                />
-                <button
-                  type="button"
-                  class="rz-knopf an rz-weiter rz-nwc-anlegen"
-                  onClick={anlegen}
-                >
-                  Verbindung anlegen
-                </button>
-              </Gruppe>
-              <For each={verbindungen().filter(v => v.widerrufen)}>
-                {v => (
-                  <Zeile
-                    label={`${v.name} (widerrufen)`}
-                    unter="Antippen entfernt den Eintrag"
-                    onClick={() => vergiss(v.id)}
+                    )}
+                  </For>
+                </>
+              }
+            >
+              {v => (
+                <Gruppe titel={`„${v().name}“ ändern`}>
+                  <p class="rz-hinweis">
+                    Die App merkt davon nichts, ihr Link gilt weiter. Das Relay
+                    lässt sich nicht ändern, es steckt im Link.
+                  </p>
+                  <Felder
+                    id="nwc-a"
+                    name={nameNeu()}
+                    setName={setNameNeu}
+                    monat={monatNeu()}
+                    setMonat={setMonatNeu}
+                    je={jeNeu()}
+                    setJe={setJeNeu}
+                    monatVorschlag={v().limitMonatSats}
+                    jeVorschlag={v().limitZahlungSats}
                   />
-                )}
-              </For>
-            </>
+                  <button
+                    type="button"
+                    class="rz-knopf an rz-weiter rz-nwc-anlegen"
+                    onClick={uebernehmen}
+                  >
+                    Speichern
+                  </button>
+                  <button
+                    type="button"
+                    class="rz-knopf"
+                    onClick={() => setOffenId('')}
+                  >
+                    Abbrechen
+                  </button>
+                  <Zeile
+                    label="Verbindung widerrufen"
+                    unter="Die App kann dann nicht mehr zahlen"
+                    onClick={() => setFrage(v())}
+                  />
+                </Gruppe>
+              )}
+            </Show>
           }
         >
           {n => (

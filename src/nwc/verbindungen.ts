@@ -70,15 +70,31 @@ if (typeof window !== 'undefined')
 
 // Neuer Stand einer bestehenden Verbindung — vor jeder Antwort aufrufen: was ausgegeben wurde, steht auf
 // der Platte, bevor die App es erfährt. Ein Widerruf während einer laufenden Zahlung bleibt bestehen,
-// eine inzwischen entfernte Verbindung kommt nicht zurück.
+// eine inzwischen entfernte Verbindung kommt nicht zurück; Name und Limits ändert nur bearbeiteAngaben().
 export const speichere = (v: Verbindung): void =>
   aendere(da =>
     da.map(x =>
       x.id !== v.id
         ? x
-        : x.widerrufen
-          ? {...v, widerrufen: x.widerrufen, link: undefined}
-          : v
+        : {
+            ...v,
+            name: x.name,
+            limitMonatSats: x.limitMonatSats,
+            limitZahlungSats: x.limitZahlungSats,
+            ...(x.widerrufen ? {widerrufen: x.widerrufen, link: undefined} : {})
+          }
+    )
+  )
+
+// Name und Limits nachträglich ändern (Gerhard 2026-12-26). Die App merkt davon nichts, ihr Link gilt
+// weiter; was diesen Monat schon ausgegeben ist, zählt weiter mit.
+export const bearbeiteAngaben = (
+  id: string,
+  neu: Pick<Verbindung, 'name' | 'limitMonatSats' | 'limitZahlungSats'>
+): void =>
+  aendere(da =>
+    da.map(x =>
+      x.id === id ? {...x, ...neu, name: neu.name.trim() || x.name} : x
     )
   )
 

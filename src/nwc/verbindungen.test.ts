@@ -1,6 +1,7 @@
 import {expect, it, vi} from 'vitest'
 
 import {
+  bearbeiteAngaben,
   legeAn,
   limitAus,
   SCHLUESSEL,
@@ -55,4 +56,23 @@ it('ändert den Stand der Platte: was ein anderer Tab anlegte, bleibt', () => {
   )
   speichere({...a, ausgegebenMsat: 1000})
   expect(verbindungen().map(x => x.id)).toContain('fremd')
+})
+
+it('Name und Limits ändern: überlebt eine laufende Zahlung, Ausgaben zählen weiter', () => {
+  const {verbindung: v} = legeAn('Hopp', 5000, 100)
+  const da = () => verbindungen().find(x => x.id === v.id)!
+  bearbeiteAngaben(v.id, {
+    name: ' Hopp Pixel ',
+    limitMonatSats: 2000,
+    limitZahlungSats: 50
+  })
+  // die Zahlung lief schon und speichert mit den alten Angaben
+  speichere({...v, ausgegebenMsat: 21_000})
+  expect(da()).toMatchObject({
+    name: 'Hopp Pixel',
+    limitMonatSats: 2000,
+    limitZahlungSats: 50,
+    ausgegebenMsat: 21_000,
+    appPub: v.appPub
+  })
 })
