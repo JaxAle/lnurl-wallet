@@ -105,43 +105,70 @@ export const zahle = async (
   warten = WARTEN_MS
 ): Promise<Ergebnis> => {
   // der Reihe nach: nicht erreichbar, oder die Stelle lehnt den Schein ab (unbekannt, ausgegeben,
-  // schwebt) → nächster Kandidat. Bis zum Einschmelzen fließt nichts an den Empfänger.
-  let schein: Bearer | null = null
-  let host = ''
-  let vorher = 0
+  // schwebt — beim Teilen oder beim Einschmelzen) → nächster Kandidat. Bis eine Stelle das Einschmelzen
+  // annimmt, fließt nichts an den Empfänger. Höchstens drei Versuche: jedes Teilen kostet Gebühr, und
+  // lehnt die Stelle die Rechnung selbst ab, hilft kein weiterer Schein.
   let grund = 'Keine der Ausgabestellen ist gerade erreichbar'
+  let versuche = 0
   for (const b of plan.kandidaten) {
+    if (versuche >= 3) break
     if (!(await erreichbar(serverOf(b.url)))) continue
+    let schein: Bearer | null
     try {
       schein = await scheinUeber(b, plan.msat, ctx)
     } catch (err) {
-      if (abgelehnt(err)) {
-        grund = (err as Error).message
-        continue
-      }
-      return {ok: false, klar: false, text: (err as Error).message}
+      if (!abgelehnt(err))
+        return {ok: false, klar: false, text: (err as Error).message}
+      grund = (err as Error).message
+      continue
     }
     if (!schein) return {ok: false, klar: false, text: 'Teilen blieb unklar'}
-    host = serverOf(b.url)
-    vorher = b.amount
-    break
-  }
-  if (!schein) return {ok: false, klar: true, text: grund}
-  const gebuehrMsat = vorher === plan.msat ? 0 : teilGebuehrMsat(host)
-  let ergebnis
-  try {
-    ergebnis = await meltNote(
-      schein.callback,
-      requireNoteK1(schein.url),
-      plan.rechnung
+    // gezählt wird erst, was Gebühr kosten kann (abgelehnte Teilungen kosten nichts)
+    versuche++
+    const gebuehrMsat =
+      b.amount === plan.msat ? 0 : teilGebuehrMsat(serverOf(b.url))
+    let verify: string | undefined
+    try {
+      verify = (
+        await meltNote(
+          schein.callback,
+          requireNoteK1(schein.url),
+          plan.rechnung
+        )
+      ).verify
+    } catch (err) {
+      if (err instanceof NoteSpentError)
+        await ctx.updateBearer(schein.id, {spent: true})
+      // keine Antwort der Stelle: angestoßen oder nicht, man weiß es nicht
+      if (!abgelehnt(err))
+        return {ok: false, klar: false, text: (err as Error).message}
+      grund = (err as Error).message
+      continue
+    }
+    // angenommen: ab hier gibt es keinen zweiten Versuch mehr
+    return warteAufNachweis(
+      schein,
+      verify,
+      gebuehrMsat,
+      plan,
+      verbindung,
+      ctx,
+      warten
     )
-  } catch (err) {
-    if (err instanceof NoteSpentError)
-      await ctx.updateBearer(schein.id, {spent: true})
-    // eine Antwort der Stelle (ERROR) heißt: nicht angestoßen; sonst weiß man es nicht
-    const klar = abgelehnt(err)
-    return {ok: false, klar, text: (err as Error).message}
   }
+  return {ok: false, klar: true, text: grund}
+}
+
+const warteAufNachweis = async (
+  schein: Bearer,
+  verify: string | undefined,
+  gebuehrMsat: number,
+  plan: Plan,
+  verbindung: Verbindung,
+  ctx: ZahlCtx,
+  warten: number
+): Promise<Ergebnis> => {
+  const ergebnis = {verify}
   const zahlung = {
     seit: Date.now(),
     text: `${sats(plan.msat)} Sats bezahlt per NWC (${verbindung.name})`,
