@@ -142,6 +142,10 @@ const NwcWache: Component = () => {
       }
     for (const [url, liste] of jeRelay) {
       let r = relais.get(url)
+      // Relay steht schon: eine neu angelegte Verbindung gleich ankündigen. Manche Apps (noStrudel)
+      // warten auf das Info-Ereignis, bevor sie überhaupt fragen.
+      if (r && untrack(zustaende)[url] === 'verbunden')
+        for (const v of liste) void r.sende(info(v))
       if (!r) {
         r = new Relais(
           url,
