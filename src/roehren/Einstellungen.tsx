@@ -150,6 +150,11 @@ const Einstellungen: Component = () => {
       dort unter „Für Entwickler“ (Steve, 2026-10-17) */}
       <Gruppe titel="Extras">
         <Zeile label="Extras" wert="Geschenkkarte, Tombola …" href="/extras" />
+        <Zeile
+          label="Nostr Wallet Connect"
+          unter="Zaps aus Hopp & Co. — solange Beara offen ist"
+          href="/settings/nwc"
+        />
         <Show when={vaultEnabled()}>
           <Zeile label="Hardware-Tresor" href="/vault" />
         </Show>

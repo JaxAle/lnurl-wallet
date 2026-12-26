@@ -41,6 +41,7 @@ import Einrichtung from './roehren/Einrichtung'
 import SoFunktioniert from './roehren/SoFunktioniert'
 import SicherungEinspielen from './roehren/SicherungEinspielen'
 import ScheineWiederfinden from './roehren/ScheineWiederfinden'
+import Verbindungen from './roehren/Verbindungen'
 import Extras from './roehren/Extras'
 import {meldeNeueFassung} from './roehren/NeueFassung'
 // früh laden: fängt das Installieren-Angebot des Browsers ab (Android/Chromium)
@@ -178,6 +179,7 @@ const cleanup = render(
       <Route path="/settings/passwort" component={PasswortSeite} />
       <Route path="/passwort-vergessen" component={PasswortVergessen} />
       <Route path="/settings/wiederfinden" component={ScheineWiederfinden} />
+      <Route path="/settings/nwc" component={Verbindungen} />
       <Route path="/extras" component={Extras} />
       <Route path="/extras/geschenkkarte" component={Geschenkkarte} />
       <Route path="/extras/kassa" component={Kassa} />

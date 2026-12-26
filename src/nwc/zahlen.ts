@@ -1,0 +1,164 @@
+// Das Werkzeug des NWC-Dienstes in der Wallet: dieselben Wege wie „Bezahlen“ (Bezahlen.tsx), nur ohne
+// Bildschirm — Schein wählen (ohne Stellen, deren eigener Knoten die Rechnung stellt), abspalten,
+// einschmelzen, als 'zahlung' sperren, auf den Nachweis (LUD-21 verify) mit Preimage warten.
+// Was in der Wartezeit nicht entschieden ist, führt die Bezahl-Wache wie jede Zahlung zu Ende.
+import {
+  decodeBolt11AmountMsat,
+  decodeBolt11Payee,
+  fetchInvoiceVerification,
+  meltNote,
+  NoteSpentError,
+  requireNoteK1,
+  sameInvoice,
+  serverOf,
+  ServiceError
+} from '../lnurlcash'
+import type {Bearer} from '../storage'
+import {trustedMints} from '../trustedMints'
+import {scheinUeber, scheineJeStelle} from '../roehren/abspalten'
+import {bezahlt, pruefeZahlung} from '../roehren/bezahlwache'
+import {teilGebuehrMsat} from '../roehren/gebuehren'
+import {erreichbar, gebunden} from '../roehren/klaerung'
+import type {Absage, Ergebnis, Vorbereitet, Werkzeug} from './dienst'
+import type {Verbindung} from './verbindungen'
+
+export type ZahlCtx = Parameters<typeof scheinUeber>[2] & {
+  updateBearer: (id: string, c: Partial<Omit<Bearer, 'id'>>) => Promise<void>
+  removeBearer: (id: string) => void | Promise<void>
+  logActivity: (kind: any, text: string, label?: string) => void
+}
+
+const WARTEN_MS = 45_000
+const TAKT_MS = 2_000
+const sats = (msat: number) => Math.floor(msat / 1000).toLocaleString('de-DE')
+
+export const verfuegbar = (bearers: Bearer[]): Bearer[] => {
+  const g = gebunden()
+  return bearers.filter(
+    b => !b.spent && !b.deviceId && b.verified && !g.has(b.id)
+  )
+}
+
+type Plan = Vorbereitet & {quelle: Bearer; rechnung: string}
+
+export const vorbereite = (
+  bearers: Bearer[],
+  rechnung: string,
+  betragMsat?: number
+): Plan | Absage => {
+  const msat = decodeBolt11AmountMsat(rechnung)
+  if (!msat)
+    return {
+      code: 'NOT_IMPLEMENTED',
+      text: 'Rechnungen ohne Betrag kann diese Wallet nicht bezahlen'
+    }
+  if (betragMsat !== undefined && betragMsat !== msat)
+    return {code: 'OTHER', text: 'Betrag passt nicht zur Rechnung'}
+  const empfaenger = decodeBolt11Payee(rechnung)
+  const selbst = new Set(
+    trustedMints()
+      .filter(m => empfaenger && m.nodePubkey?.toLowerCase() === empfaenger)
+      .map(m => serverOf(m.server))
+  )
+  const alle = scheineJeStelle(verfuegbar(bearers), msat)
+  const quelle = alle.find(b => !selbst.has(serverOf(b.url)))
+  if (!quelle)
+    return alle.length
+      ? {
+          code: 'OTHER',
+          text: `Rechnung gehört zum Knoten von ${[...selbst].join(', ')}`
+        }
+      : {code: 'INSUFFICIENT_BALANCE', text: 'Kein Schein deckt den Betrag'}
+  const host = serverOf(quelle.url)
+  // muss geteilt werden: zuletzt gemessene Teilgebühr, mindestens 1 Sat (Profil: Limit inkl. Gebühr)
+  const gebuehrMsat =
+    quelle.amount === msat ? 0 : Math.max(teilGebuehrMsat(host), 1000)
+  return {msat, gebuehrMsat, quelle, rechnung}
+}
+
+export const zahle = async (
+  plan: Plan,
+  verbindung: Verbindung,
+  ctx: ZahlCtx,
+  warten = WARTEN_MS
+): Promise<Ergebnis> => {
+  const host = serverOf(plan.quelle.url)
+  if (!(await erreichbar(host)))
+    return {ok: false, klar: true, text: `${host} nicht erreichbar`}
+  const vorher = plan.quelle.amount
+  const schein = await scheinUeber(plan.quelle, plan.msat, ctx)
+  if (!schein) return {ok: false, klar: false, text: 'Teilen blieb unklar'}
+  const gebuehrMsat = vorher === plan.msat ? 0 : teilGebuehrMsat(host)
+  let ergebnis
+  try {
+    ergebnis = await meltNote(
+      schein.callback,
+      requireNoteK1(schein.url),
+      plan.rechnung
+    )
+  } catch (err) {
+    if (err instanceof NoteSpentError)
+      await ctx.updateBearer(schein.id, {spent: true})
+    // eine Antwort der Stelle (ERROR) heißt: nicht angestoßen; sonst weiß man es nicht
+    const klar = err instanceof NoteSpentError || err instanceof ServiceError
+    return {ok: false, klar, text: (err as Error).message}
+  }
+  const zahlung = {
+    seit: Date.now(),
+    text: `${sats(plan.msat)} Sats bezahlt per NWC (${verbindung.name})`,
+    verify: ergebnis.verify,
+    pr: plan.rechnung
+  }
+  await ctx.updateBearer(schein.id, {
+    spent: true,
+    spentGrund: 'zahlung',
+    zahlung
+  })
+  const gesperrt: Bearer = {
+    ...schein,
+    spent: true,
+    spentGrund: 'zahlung',
+    zahlung
+  }
+  if (!ergebnis.verify)
+    return {ok: false, klar: false, text: 'Stelle gibt keinen Nachweis'}
+
+  const ende = Date.now() + warten
+  while (Date.now() < ende) {
+    try {
+      const v = await fetchInvoiceVerification(ergebnis.verify)
+      if (v.settled && sameInvoice(v.pr, plan.rechnung)) {
+        await bezahlt(gesperrt, ctx)
+        return v.preimage
+          ? {ok: true, preimage: v.preimage.toLowerCase(), gebuehrMsat}
+          : {
+              ok: false,
+              klar: false,
+              text: 'Bezahlt, aber die Stelle nennt kein Preimage'
+            }
+      }
+    } catch {
+      // Nachweis gerade nicht erreichbar — der Schein selbst sagt es auch
+    }
+    const e = await pruefeZahlung(gesperrt, ctx)
+    if (e === 'gescheitert')
+      return {
+        ok: false,
+        klar: true,
+        text: 'Die Zahlung ist nicht durchgegangen'
+      }
+    await new Promise(r => setTimeout(r, TAKT_MS))
+  }
+  return {ok: false, klar: false, text: 'Noch keine Bestätigung der Stelle'}
+}
+
+export const werkzeug = (
+  bearers: () => Bearer[],
+  ctx: ZahlCtx,
+  speichere: (v: Verbindung) => void
+): Werkzeug => ({
+  guthabenMsat: () => verfuegbar(bearers()).reduce((a, b) => a + b.amount, 0),
+  vorbereite: (r, betrag) => vorbereite(bearers(), r, betrag),
+  zahle: (p, v) => zahle(p as Plan, v, ctx),
+  speichere
+})

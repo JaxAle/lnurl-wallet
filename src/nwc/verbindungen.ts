@@ -1,0 +1,109 @@
+// NWC-Verbindungen (NIP-47): je App eine Verbindung mit eigenem Dienst-Schlüssel und Limit.
+// Gespeichert wird nur der öffentliche Schlüssel der App — ihr Geheimnis steht einmalig im Link und
+// ist das Zahlungsrecht; die Wallet behält es nicht. Der Dienst-Schlüssel liest nur Anfragen, er kann
+// nichts ausgeben. Rein bis auf localStorage, damit eine native Hülle es übernehmen kann.
+import {createSignal} from 'solid-js'
+
+import {neuerSchluessel, pubVon} from './ereignis'
+
+export const SCHLUESSEL = 'fork_nwc'
+export const RELAY_VORGABE = 'wss://relay.getalby.com/v1'
+export const METHODEN = ['pay_invoice', 'get_balance', 'get_info'] as const
+export type Methode = (typeof METHODEN)[number]
+
+export type Antwort = {
+  result_type: string
+  error?: {code: string; message: string}
+  result?: Record<string, unknown>
+}
+
+export type Verbindung = {
+  id: string
+  name: string
+  dienstPriv: string
+  appPub: string
+  relay: string
+  limitMonatSats: number
+  limitZahlungSats: number
+  angelegt: number
+  widerrufen?: number
+  zuletzt?: number
+  // Ausgaben im laufenden Monat, inkl. Gebühren und unklarer Zahlungen (Profil: MUST debit on unknown)
+  monat: string
+  ausgegebenMsat: number
+  // schon beantwortete Anfragen: dieselbe Antwort noch einmal statt doppelt zahlen
+  beantwortet: Record<string, {zeit: number; antwort: Antwort}>
+}
+
+export const monatVon = (ms: number): string =>
+  new Date(ms).toISOString().slice(0, 7)
+
+const lies = (): Verbindung[] => {
+  try {
+    const v = JSON.parse(localStorage.getItem(SCHLUESSEL) ?? '[]')
+    return Array.isArray(v) ? v : []
+  } catch {
+    return []
+  }
+}
+
+const [alle, setAlle] = createSignal<Verbindung[]>(lies())
+export const verbindungen = alle
+export const aktive = () => alle().filter(v => !v.widerrufen)
+
+// vor jeder Antwort aufrufen: was ausgegeben wurde, steht auf der Platte, bevor die App es erfährt
+export const speichere = (v: Verbindung): void => {
+  const neu = alle().some(x => x.id === v.id)
+    ? alle().map(x => (x.id === v.id ? v : x))
+    : [...alle(), v]
+  localStorage.setItem(SCHLUESSEL, JSON.stringify(neu))
+  setAlle(neu)
+}
+
+export const verbindungsLink = (
+  v: Pick<Verbindung, 'dienstPriv' | 'relay'>,
+  geheim: string
+) =>
+  `nostr+walletconnect://${pubVon(v.dienstPriv)}?relay=${encodeURIComponent(v.relay)}&secret=${geheim}`
+
+export const legeAn = (
+  name: string,
+  limitMonatSats: number,
+  limitZahlungSats: number,
+  relay = RELAY_VORGABE,
+  jetzt = Date.now()
+): {verbindung: Verbindung; link: string} => {
+  const geheim = neuerSchluessel()
+  const v: Verbindung = {
+    id: crypto.randomUUID(),
+    name: name.trim() || 'App',
+    dienstPriv: neuerSchluessel(),
+    appPub: pubVon(geheim),
+    relay,
+    limitMonatSats,
+    limitZahlungSats,
+    angelegt: jetzt,
+    monat: monatVon(jetzt),
+    ausgegebenMsat: 0,
+    beantwortet: {}
+  }
+  speichere(v)
+  return {verbindung: v, link: verbindungsLink(v, geheim)}
+}
+
+export const widerrufe = (id: string, jetzt = Date.now()): void => {
+  const v = alle().find(x => x.id === id)
+  if (v) speichere({...v, widerrufen: jetzt})
+}
+
+export const vergiss = (id: string): void => {
+  const neu = alle().filter(x => x.id !== id)
+  localStorage.setItem(SCHLUESSEL, JSON.stringify(neu))
+  setAlle(neu)
+}
+
+// im neuen Monat beginnt das Limit von vorn
+export const imMonat = (v: Verbindung, jetzt = Date.now()): Verbindung =>
+  v.monat === monatVon(jetzt)
+    ? v
+    : {...v, monat: monatVon(jetzt), ausgegebenMsat: 0}

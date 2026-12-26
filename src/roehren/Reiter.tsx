@@ -10,6 +10,7 @@ import {useWallet} from '../WalletContext'
 import Bezahlwache from './Bezahlwache'
 import EinloeseWache from './EinloeseWache'
 import Pruefwache from './Pruefwache'
+import NwcWache from './NwcWache'
 import {unterwegs} from './einloesen'
 import './roehren.css'
 
@@ -59,6 +60,7 @@ const Reiter: Component = () => {
       <EinloeseWache />
       <Bezahlwache />
       <Pruefwache />
+      <NwcWache />
       {/* beim Eintippen eines Betrags keine Leiste — wie im Prototyp (keypadScreen: tabs: false) */}
       <Show
         when={
