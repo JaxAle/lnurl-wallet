@@ -1,6 +1,7 @@
 // NWC-Verbindungen (NIP-47): je App eine Verbindung mit eigenem Dienst-Schlüssel und Limit.
-// Gespeichert wird nur der öffentliche Schlüssel der App — ihr Geheimnis steht einmalig im Link und
-// ist das Zahlungsrecht; die Wallet behält es nicht. Der Dienst-Schlüssel liest nur Anfragen, er kann
+// Dauerhaft gespeichert wird nur der öffentliche Schlüssel der App. Ihr Geheimnis steht im Link und ist
+// das Zahlungsrecht; die Wallet behält ihn nur, bis die App sich zum ersten Mal meldet (dienst.ts) oder
+// die Verbindung widerrufen wird — so lange lässt er sich noch einmal zeigen (Gerhard 2026-12-26). Der Dienst-Schlüssel liest nur Anfragen, er kann
 // nichts ausgeben. Rein bis auf localStorage, damit eine native Hülle es übernehmen kann.
 import {createSignal} from 'solid-js'
 
@@ -29,6 +30,7 @@ export type Verbindung = {
   limitZahlungSats: number
   angelegt: number
   widerrufen?: number
+  link?: string
   zuletzt?: number
   // Ausgaben im laufenden Monat, inkl. Gebühren und unklarer Zahlungen (Profil: MUST debit on unknown)
   monat: string
@@ -98,13 +100,14 @@ export const legeAn = (
     ausgegebenMsat: 0,
     beantwortet: {}
   }
-  speichere(v)
-  return {verbindung: v, link: verbindungsLink(v, geheim)}
+  const link = verbindungsLink(v, geheim)
+  speichere({...v, link})
+  return {verbindung: {...v, link}, link}
 }
 
 export const widerrufe = (id: string, jetzt = Date.now()): void => {
   const v = alle().find(x => x.id === id)
-  if (v) speichere({...v, widerrufen: jetzt})
+  if (v) speichere({...v, widerrufen: jetzt, link: undefined})
 }
 
 export const vergiss = (id: string): void => {

@@ -1,5 +1,5 @@
 // Nostr Wallet Connect in den Einstellungen (Gerhard 2026-12-26, Idee-Karte NWC): Verbindung anlegen,
-// Link/QR einmal zeigen (das Geheimnis bleibt nicht in der Wallet), Limits, widerrufen.
+// Link/QR zeigen, bis die App sich zum ersten Mal meldet, Limits, widerrufen.
 import type {Component} from 'solid-js'
 import {createSignal, For, Show} from 'solid-js'
 import {A} from '@solidjs/router'
@@ -103,12 +103,21 @@ const Verbindungen: Component = () => {
                   fallback={<p class="rz-hinweis">Noch keine Verbindung.</p>}
                 >
                   {v => (
-                    <Zeile
-                      label={v.name}
-                      unter={unter(v)}
-                      wert="widerrufen"
-                      onClick={() => setFrage(v)}
-                    />
+                    <>
+                      <Zeile
+                        label={v.name}
+                        unter={unter(v)}
+                        wert="widerrufen"
+                        onClick={() => setFrage(v)}
+                      />
+                      <Show when={v.link}>
+                        <Zeile
+                          label="Link und QR nochmal zeigen"
+                          unter={`Geht, bis sich „${v.name}“ zum ersten Mal meldet`}
+                          onClick={() => setNeu({name: v.name, link: v.link!})}
+                        />
+                      </Show>
+                    </>
                   )}
                 </For>
               </Gruppe>
@@ -188,7 +197,8 @@ const Verbindungen: Component = () => {
                 In der App „Wallet verbinden“ › „Nostr Wallet Connect“ und
                 diesen Code scannen oder den Link einfügen.{' '}
                 <b>Der Link ist ein Zahlungsrecht</b> bis zum Limit — nicht
-                teilen. Er wird nur jetzt gezeigt.
+                teilen. Du kannst ihn noch einmal zeigen, bis sich die App zum
+                ersten Mal gemeldet hat, danach löscht Beara ihn.
               </p>
               <Qr value={n().link} />
               <button

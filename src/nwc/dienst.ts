@@ -49,7 +49,8 @@ export const bearbeite = async (
   const schon = verbindung.beantwortet[anfrage.id]
   if (schon) return {antwort: schon.antwort, verbindung}
 
-  let v = imMonat(verbindung, jetzt)
+  // die App hat den Link offenbar — ab jetzt braucht ihn die Wallet nicht mehr
+  let v: Verbindung = {...imMonat(verbindung, jetzt), link: undefined}
   const merke = (antwort: Antwort) => {
     const beantwortet = Object.fromEntries(
       Object.entries(v.beantwortet).filter(

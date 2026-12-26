@@ -60,6 +60,15 @@ describe('NWC-Dienst', () => {
     )
     expect(b!.antwort.result).toEqual({balance: 21_000})
   })
+  it('erste Anfrage der App löscht den aufgehobenen Link', async () => {
+    const {w, gespeichert} = werkzeug({ok: false, klar: true, text: ''})
+    const v = {...basis(), link: 'nostr+walletconnect://x'}
+    await bearbeite(frage({method: 'get_info'}, 'alt', 500), v, w, JETZT)
+    expect(gespeichert).toHaveLength(0)
+    await bearbeite(frage({method: 'get_info'}), v, w, JETZT)
+    expect(JSON.stringify(gespeichert.at(-1))).not.toContain('walletconnect')
+  })
+
   it('zahlt mit Preimage und bucht die echte Gebühr', async () => {
     const {w} = werkzeug({ok: true, preimage: PRE, gebuehrMsat: 0})
     const r = await bearbeite(frage(zahl()), basis(), w, JETZT)
