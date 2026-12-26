@@ -22,11 +22,14 @@ import {downloadBackupFile} from '../storage'
 import {trustedMints} from '../trustedMints'
 import {vaultEnabled} from '../vaultFeature'
 import {useWallet} from '../WalletContext'
-import {isCk1, noteK1} from '../lnurlcash'
 import {Gruppe, Zeile} from './Bedienfeld'
 import {leuchtkraft, setLeuchtkraft, STUFE_TEXT, STUFEN} from './leuchtkraft'
 import {HAEUTE, haut, HAUT_TEXT, setHaut} from './haut'
 import Rueckfrage from './Rueckfrage'
+import {
+  nurMitSicherung as nurMitSicherungSchein,
+  wiederfindText
+} from './sicherung'
 import {vergissWoerter} from './woerterTresor'
 import './roehren.css'
 
@@ -64,10 +67,7 @@ const Einstellungen: Component = () => {
   // Scheine, die sich mit den zwölf Wörtern nicht wiederfinden lassen: alles ohne seed-abgeleitetes
   // Geheimnis (ck1) und alles Ungeprüfte — beim Entfernen ausdrücklich nennen (am iPad gingen so
   // 100 Sats verloren, 2026-10-15)
-  const nurMitSicherung = () =>
-    bearers().filter(
-      b => !b.spent && (!b.verified || !isCk1(noteK1(b.url) ?? ''))
-    )
+  const nurMitSicherung = () => bearers().filter(nurMitSicherungSchein)
   const navigate = useNavigate()
   const [fragt, setFragt] = createSignal(false)
   const [verlaufFrage, setVerlaufFrage] = createSignal(false)
@@ -125,11 +125,11 @@ const Einstellungen: Component = () => {
         <Show when={offen()}>
           <Zeile
             label="Sicherung erstellen"
-            unter={
+            unter={`${wiederfindText(bearers())} · ${
               encrypted()
-                ? 'Eine Datei mit allen Scheinen, verschlüsselt'
-                : 'Eine Datei mit allen Scheinen — einspielen geht nur mit deinen zwölf Wörtern'
-            }
+                ? 'Datei verschlüsselt'
+                : 'einspielen nur mit den zwölf Wörtern'
+            }`}
             onClick={downloadBackupFile}
           />
         </Show>

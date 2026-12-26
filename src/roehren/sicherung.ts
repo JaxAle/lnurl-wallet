@@ -85,3 +85,19 @@ export const alterText = (zeit: number | null, jetzt = Date.now()): string => {
   if (tage === 1) return 'Sicherung ist 1 Tag alt'
   return `Sicherung ist ${tage} Tage alt`
 }
+
+// Dauerhaft sichtbar unter „Sicherung“ (Gerhard 2026-12-26): reichen die zwölf Wörter, oder braucht
+// es die Datei? Beim versehentlich gelöschten Speicher kommt die Warnung des Entfernens nie.
+export const wiederfindText = (alle: Schein[]): string => {
+  const nur = alle.filter(nurMitSicherung)
+  if (nur.length === 0) return 'Die zwölf Wörter finden alle Scheine wieder'
+  const sats = nur.reduce((a, b) => a + Math.floor(b.amount / 1000), 0)
+  const fehlen = ungesichert(nur).length
+  const kopf = `${nur.length} ${nur.length === 1 ? 'Schein' : 'Scheine'} (${sats.toLocaleString('de-DE')} Sats) bringt nur eine Sicherung zurück`
+  if (letzte() === null) return `${kopf} — noch in keiner Sicherung`
+  if (fehlen === nur.length)
+    return `${kopf} — die letzte enthält ${nur.length === 1 ? 'ihn nicht' : 'keinen davon'}`
+  if (fehlen === 0)
+    return `${kopf} — die letzte enthält ${nur.length === 1 ? 'ihn' : 'sie'}`
+  return `${kopf} — ${fehlen} davon ${fehlen === 1 ? 'fehlt' : 'fehlen'} in der letzten`
+}

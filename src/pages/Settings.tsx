@@ -65,6 +65,7 @@ import {defaultNodeFor, isSafeUiNode} from '../addons/uiTree'
 import AddonRenderer from '../addons/Renderer'
 import UiBuilder from '../addons/UiBuilder'
 import Dialog from '../components/Dialog'
+import {wiederfindText} from '../roehren/sicherung'
 import type {
   AddonManifest,
   AddonNavEntry,
@@ -514,6 +515,9 @@ const Settings: Component = () => {
                   Dein mit Passwort verschlüsselter Schlüssel ist dabei — auf
                   einem neuen Gerät reichen diese Datei und dein Passwort.
                 </Show>
+              </p>
+              <p>
+                <strong>{wiederfindText(bearers())}.</strong>
               </p>
               <div class="btns">
                 <button onClick={download}>

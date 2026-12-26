@@ -52,3 +52,29 @@ describe('Erinnerung an die Sicherung', () => {
     expect(alterText(jetzt - 5 * TAG, jetzt)).toBe('Sicherung ist 5 Tage alt')
   })
 })
+
+describe('wiederfindText', () => {
+  it('nennt, was nur eine Sicherung zurückbringt, und ob die letzte es enthält', async () => {
+    const {wiederfindText, merkeSicherung} = await import('./sicherung')
+    speicher.clear()
+    const a = alt('wa', '12'.repeat(32))
+    const b = alt('wb', '34'.repeat(32))
+    expect(wiederfindText([])).toBe(
+      'Die zwölf Wörter finden alle Scheine wieder'
+    )
+    expect(wiederfindText([{...a, spent: true}])).toBe(
+      'Die zwölf Wörter finden alle Scheine wieder'
+    )
+    expect(wiederfindText([a])).toBe(
+      // eine frühere Prüfung hat schon gesichert (Signal bleibt), a war nicht dabei
+      '1 Schein (1 Sats) bringt nur eine Sicherung zurück — die letzte enthält ihn nicht'
+    )
+    merkeSicherung([a])
+    expect(wiederfindText([a])).toBe(
+      '1 Schein (1 Sats) bringt nur eine Sicherung zurück — die letzte enthält ihn'
+    )
+    expect(wiederfindText([a, b])).toBe(
+      '2 Scheine (2 Sats) bringt nur eine Sicherung zurück — 1 davon fehlt in der letzten'
+    )
+  })
+})
